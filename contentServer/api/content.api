@@ -93,19 +93,19 @@ type GetPostDraftRequest {
 }
 
 type GetPostDraftData {
-	PostId       string           `json:"postId"`
-	Status       string           `json:"status"`
-	Visibility   string           `json:"visibility"`
-	Title        string           `json:"title"`
-	Summary      string           `json:"summary"`
-	HasCover     bool             `json:"hasCover"`
-	Cover        CoverView        `json:"cover"`
-	Document     PostDocument     `json:"document"`
-	MediaAssets  []MediaAssetView `json:"mediaAssets"`
-	TagNames     []string         `json:"tagNames"`
-	PostVersion  uint64           `json:"postVersion"`
-	DraftVersion uint64           `json:"draftVersion"`
-	UpdatedAt    string           `json:"updatedAt"`
+	PostId     string    `json:"postId"`
+	Status     string    `json:"status"`
+	Visibility string    `json:"visibility"`
+	Title      string    `json:"title"`
+	Summary    string    `json:"summary"`
+	HasCover   bool      `json:"hasCover"`
+	Cover      CoverView `json:"cover"`
+	// JSON object using the PostDocument schema; asset IDs are resolved separately.
+	Document     interface{} `json:"document"`
+	TagNames     []string    `json:"tagNames"`
+	PostVersion  uint64      `json:"postVersion"`
+	DraftVersion uint64      `json:"draftVersion"`
+	UpdatedAt    string      `json:"updatedAt"`
 }
 
 type GetPostDraftResponse {
@@ -235,6 +235,7 @@ type GetPostResponse {
 }
 
 type ListPostsRequest {
+	// Newest publication first; topic filtering uses topic membership creation time.
 	Cursor string `form:"cursor,optional"`
 	Limit  int64  `form:"limit,default=20,range=[1:30]"`
 	TagId  string `form:"tagId,optional"`
@@ -250,9 +251,11 @@ type PublishedPostCard {
 	HasCover      bool      `json:"hasCover"`
 	Cover         CoverView `json:"cover"`
 	Tags          []PostTag `json:"tags"`
+	TagsStatus    string    `json:"tagsStatus"`
 	LikeCount     uint64    `json:"likeCount"`
 	FavoriteCount uint64    `json:"favoriteCount"`
 	CommentCount  uint64    `json:"commentCount"`
+	StatsStatus   string    `json:"statsStatus"`
 	PostVersion   uint64    `json:"postVersion"`
 	PublishedAt   string    `json:"publishedAt"`
 }
@@ -271,6 +274,7 @@ type ListPostsResponse {
 }
 
 type ListMyPostsRequest {
+	// Newest Post creation first. Editing a draft does not move the pagination key.
 	Cursor string `form:"cursor,optional"`
 	Limit  int64  `form:"limit,default=20,range=[1:30]"`
 	Status string `form:"status,optional"`

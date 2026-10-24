@@ -16,6 +16,14 @@ type TagName struct {
 	Display    string
 }
 
+type Tag struct {
+	ID     string
+	Name   string
+	Status uint64
+}
+
+func (tag Tag) Available() bool { return tag.Status == 1 }
+
 // PrepareTagNames keeps the author's order while collapsing equivalent names.
 func PrepareTagNames(names []string) ([]TagName, error) {
 	if len(names) > MaxPostTags {

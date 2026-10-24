@@ -20,7 +20,41 @@ type PostRevisionTag struct {
 type PostRevisionTagModel interface {
 	Insert(ctx context.Context, data *PostRevisionTag) (sql.Result, error)
 	FindByRevisionId(ctx context.Context, revisionId string) ([]PostRevisionTag, error)
+	FindByRevisionIDs(ctx context.Context, ids []string) ([]PostRevisionTag, error)
+	FindRevisionKeysByTag(ctx context.Context, tagID string, before time.Time, beforeID string, limit int) ([]PostTagRevisionKey, error)
 	withSession(session sqlx.Session) PostRevisionTagModel
+}
+
+func (m *defaultPostRevisionTagModel) FindByRevisionIDs(ctx context.Context, ids []string) ([]PostRevisionTag, error) {
+	if len(ids) == 0 {
+		return []PostRevisionTag{}, nil
+	}
+	marks, args := listArguments(ids)
+	rows := []PostRevisionTag{}
+	query := fmt.Sprintf("select revision_id,tag_id,tag_name_snapshot,sort_order,created_at from %s where revision_id in (%s) order by revision_id,sort_order", m.table, marks)
+	err := m.conn.QueryRowsCtx(ctx, &rows, query, args...)
+	return rows, err
+}
+
+type PostTagRevisionKey struct {
+	ID        string    `db:"revision_id"`
+	CreatedAt time.Time `db:"created_at"`
+}
+
+func (m *defaultPostRevisionTagModel) FindRevisionKeysByTag(ctx context.Context, tagID string, before time.Time, beforeID string, limit int) ([]PostTagRevisionKey, error) {
+	query := fmt.Sprintf("select revision_id,created_at from %s where tag_id=?", m.table)
+	args := []any{tagID}
+	if beforeID != "" {
+		query += " and (created_at<? or (created_at=? and revision_id<?))"
+		args = append(args, before, before, beforeID)
+	}
+	query += " order by created_at desc,revision_id desc limit ?"
+	args = append(args, limit)
+	rows := []PostTagRevisionKey{}
+	if err := m.conn.QueryRowsCtx(ctx, &rows, query, args...); err != nil {
+		return nil, err
+	}
+	return rows, nil
 }
 
 type defaultPostRevisionTagModel struct {

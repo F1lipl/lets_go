@@ -76,7 +76,7 @@ func (*PostCardRepository) ApplyPublication(ctx context.Context, tx sqlx.Session
 	if err != nil && !errors.Is(err, model.ErrNotFound) {
 		return err
 	}
-	if current != nil && current.SourcePostVersion >= post.PostVersion {
+	if current != nil && current.SourcePostVersion >= post.PostVersion && current.RevisionId == revisionID {
 		return nil
 	}
 	card := &model.PostCardProjection{

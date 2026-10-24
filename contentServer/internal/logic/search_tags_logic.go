@@ -6,6 +6,9 @@ package logic
 import (
 	"context"
 
+	"contentserver/internal/domain"
+	"contentserver/internal/ecode"
+	"contentserver/internal/respository"
 	"contentserver/internal/svc"
 	"contentserver/internal/types"
 
@@ -26,8 +29,27 @@ func NewSearchTagsLogic(ctx context.Context, svcCtx *svc.ServiceContext) *Search
 	}
 }
 
-func (l *SearchTagsLogic) SearchTags(req *types.SearchTagsRequest) (data *types.SearchTagsData, err error) {
-	// todo: add your logic here and delete this line
-
-	return
+func (l *SearchTagsLogic) SearchTags(req *types.SearchTagsRequest) (*types.SearchTagsData, error) {
+	if req == nil {
+		return nil, ecode.New(ecode.InvalidRequest)
+	}
+	limit, err := pageLimit(req.Limit, 50)
+	if err != nil {
+		return nil, err
+	}
+	names, err := domain.PrepareTagNames([]string{req.Keyword})
+	if err != nil {
+		return nil, err
+	}
+	tags, err := respository.NewTagRepository().SearchTags(l.ctx, l.svcCtx.DB, names[0].Normalized, limit)
+	if err != nil {
+		return nil, err
+	}
+	data := &types.SearchTagsData{Items: []types.PostTag{}}
+	for _, tag := range tags {
+		if tag.Available() {
+			data.Items = append(data.Items, types.PostTag{Id: tag.ID, Name: tag.Name})
+		}
+	}
+	return data, nil
 }

@@ -17,8 +17,12 @@ import (
 
 type fakePostReadQueries struct {
 	post           *domain.Post
+	draft          *domain.PostDraft
+	postErr        error
+	draftErr       error
 	revision       *domain.PostRevision
 	postReads      int
+	draftReads     int
 	revisionReads  int
 	tagReads       int
 	countReads     int
@@ -33,7 +37,11 @@ var _ respository.PostReadQueries = (*fakePostReadQueries)(nil)
 
 func (f *fakePostReadQueries) FindPost(context.Context, sqlx.SqlConn, domain.PostID) (*domain.Post, error) {
 	f.postReads++
-	return f.post, nil
+	return f.post, f.postErr
+}
+func (f *fakePostReadQueries) FindDraft(context.Context, sqlx.SqlConn, domain.PostID) (*domain.PostDraft, error) {
+	f.draftReads++
+	return f.draft, f.draftErr
 }
 func (f *fakePostReadQueries) FindRevision(context.Context, sqlx.SqlConn, domain.RevisionID) (*domain.PostRevision, error) {
 	f.revisionReads++

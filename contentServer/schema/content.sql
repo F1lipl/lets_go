@@ -18,6 +18,7 @@ CREATE TABLE IF NOT EXISTS `post` (
   `deleted_at` DATETIME(3) NULL,
   PRIMARY KEY (`post_id`),
   KEY `idx_post_author_updated` (`author_id`, `lifecycle_status`, `updated_at`, `post_id`),
+  KEY `idx_post_author_created` (`author_id`, `created_at`, `post_id`),
   KEY `idx_post_feed_status` (`lifecycle_status`, `visibility`, `availability_status`, `last_published_at`, `post_id`),
   CONSTRAINT `chk_post_lifecycle_status` CHECK (`lifecycle_status` BETWEEN 1 AND 4),
   CONSTRAINT `chk_post_visibility` CHECK (`visibility` BETWEEN 1 AND 3),
@@ -140,6 +141,7 @@ CREATE TABLE IF NOT EXISTS `post_revision_tag` (
   PRIMARY KEY (`revision_id`, `tag_id`),
   UNIQUE KEY `uk_revision_tag_order` (`revision_id`, `sort_order`),
   KEY `idx_revision_tag_lookup` (`tag_id`, `revision_id`),
+  KEY `idx_tag_created` (`tag_id`, `created_at`, `revision_id`),
   CONSTRAINT `fk_revision_tag_revision` FOREIGN KEY (`revision_id`) REFERENCES `post_revision` (`revision_id`),
   CONSTRAINT `fk_revision_tag_tag` FOREIGN KEY (`tag_id`) REFERENCES `tag` (`tag_id`)
 ) ENGINE=InnoDB;
@@ -158,7 +160,8 @@ CREATE TABLE IF NOT EXISTS `post_card_projection` (
   `updated_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
   PRIMARY KEY (`post_id`),
   KEY `idx_card_feed` (`visibility`, `availability_status`, `published_at`, `post_id`),
-  KEY `idx_card_author` (`author_id`, `published_at`, `post_id`)
+  KEY `idx_card_author` (`author_id`, `published_at`, `post_id`),
+  KEY `idx_card_revision` (`revision_id`)
 ) ENGINE=InnoDB;
 
 CREATE TABLE IF NOT EXISTS `post_stats` (

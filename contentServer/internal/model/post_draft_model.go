@@ -2,6 +2,7 @@ package model
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"time"
@@ -22,12 +23,36 @@ type (
 		FindOneForUpdate(ctx context.Context, id string) (*PostDraft, error)
 		FindVersionForUpdate(ctx context.Context, id string) (uint64, error)
 		FindUpdatedAt(ctx context.Context, id string) (time.Time, error)
+		FindSummaries(ctx context.Context, ids []string) ([]PostDraftSummary, error)
 	}
 
 	customPostDraftModel struct {
 		*defaultPostDraftModel
 	}
 )
+
+type PostDraftSummary struct {
+	PostId         string          `db:"post_id"`
+	DraftVersion   uint64          `db:"draft_version"`
+	Title          string          `db:"title"`
+	Summary        string          `db:"summary"`
+	CoverAssetId   sql.NullString  `db:"cover_asset_id"`
+	CoverFocusX    sql.NullFloat64 `db:"cover_focus_x"`
+	CoverFocusY    sql.NullFloat64 `db:"cover_focus_y"`
+	CoverCropStyle string          `db:"cover_crop_style"`
+	UpdatedAt      time.Time       `db:"updated_at"`
+}
+
+func (m *customPostDraftModel) FindSummaries(ctx context.Context, ids []string) ([]PostDraftSummary, error) {
+	if len(ids) == 0 {
+		return []PostDraftSummary{}, nil
+	}
+	marks, args := listArguments(ids)
+	query := fmt.Sprintf("select post_id,draft_version,title,summary,cover_asset_id,cover_focus_x,cover_focus_y,cover_crop_style,updated_at from %s where post_id in (%s)", m.table, marks)
+	rows := []PostDraftSummary{}
+	err := m.conn.QueryRowsCtx(ctx, &rows, query, args...)
+	return rows, err
+}
 
 // NewPostDraftModel returns a model for the database table.
 func NewPostDraftModel(conn sqlx.SqlConn) PostDraftModel {

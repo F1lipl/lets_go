@@ -3,6 +3,7 @@ package logic
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"os"
 	"strings"
@@ -105,6 +106,11 @@ func TestCreateAndSavePostDraftMySQL(t *testing.T) {
 	if created.PostVersion != 1 || created.DraftVersion != 1 || created.Status != "draft" {
 		t.Fatalf("created = %+v", created)
 	}
+	opened, err := NewGetPostDraftLogic(requestCtx, &svc.ServiceContext{DB: conn}).GetPostDraft(&types.GetPostDraftRequest{PostId: postID})
+	if err != nil || opened.Title != "first" || opened.PostVersion != 1 || opened.DraftVersion != 1 ||
+		!opened.HasCover || opened.Cover.AssetId != coverID || len(opened.TagNames) != 1 || opened.TagNames[0] != "旅行" {
+		t.Fatalf("reopened new draft = %+v err=%v", opened, err)
+	}
 	var refs int
 	if err := conn.QueryRowCtx(ctx, &refs, "SELECT COUNT(*) FROM content_asset_ref WHERE owner_type=1 AND owner_id=? AND source_version=1", postID); err != nil || refs != 2 {
 		t.Fatalf("initial refs=%d err=%v", refs, err)
@@ -114,6 +120,12 @@ func TestCreateAndSavePostDraftMySQL(t *testing.T) {
 	}}
 	saveReq := &types.SavePostDraftRequest{PostId: postID, ExpectedDraftVersion: 1, Title: "second", Document: newDocument}
 	otherCtx := context.WithValue(context.WithValue(ctx, "userId", uuid.NewString()), "sessionId", "test")
+	if _, err := NewGetPostDraftLogic(otherCtx, &svc.ServiceContext{DB: conn}).GetPostDraft(&types.GetPostDraftRequest{PostId: postID}); !errors.Is(err, domain.ErrPostOperationNotAllowed) {
+		t.Fatalf("other author read: %v", err)
+	}
+	if _, err := NewGetPostDraftLogic(requestCtx, &svc.ServiceContext{DB: conn}).GetPostDraft(&types.GetPostDraftRequest{PostId: uuid.NewString()}); !errors.Is(err, domain.ErrPostNotFound) {
+		t.Fatalf("missing post read: %v", err)
+	}
 	if _, err := NewSavePostDraftLogic(otherCtx, &svc.ServiceContext{DB: conn}).SavePostDraft(saveReq); !errors.Is(err, domain.ErrPostOperationNotAllowed) {
 		t.Fatalf("other author save: %v", err)
 	}
@@ -138,6 +150,14 @@ func TestCreateAndSavePostDraftMySQL(t *testing.T) {
 	row, err := model.NewPostDraftModel(conn).FindOne(ctx, postID)
 	if err != nil || row.DraftVersion != 2 || row.PlainText != "updated\n" || row.CoverAssetId.Valid || row.ImageCount != 0 {
 		t.Fatalf("stored draft = %+v err=%v", row, err)
+	}
+	opened, err = NewGetPostDraftLogic(requestCtx, &svc.ServiceContext{DB: conn}).GetPostDraft(&types.GetPostDraftRequest{PostId: postID})
+	if err != nil || opened.Title != "second" || opened.PostVersion != 1 || opened.DraftVersion != 2 || opened.HasCover || len(opened.TagNames) != 0 {
+		t.Fatalf("reopened saved draft = %+v err=%v", opened, err)
+	}
+	raw, ok := opened.Document.(json.RawMessage)
+	if !ok || string(raw) != row.DocumentJson {
+		t.Fatal("draft read decoded or changed stored document JSON")
 	}
 	if err := conn.QueryRowCtx(ctx, &refs, "SELECT COUNT(*) FROM content_asset_ref WHERE owner_type=1 AND owner_id=?", postID); err != nil || refs != 0 {
 		t.Fatalf("replacement refs=%d err=%v", refs, err)
@@ -172,5 +192,11 @@ func TestCreateAndSavePostDraftMySQL(t *testing.T) {
 	}
 	if successes != 1 || conflicts != 1 {
 		t.Fatalf("concurrent saves: success=%d conflict=%d", successes, conflicts)
+	}
+	if _, err := NewDeletePostLogic(requestCtx, &svc.ServiceContext{DB: conn}).DeletePost(&types.DeletePostRequest{PostId: postID, ExpectedPostVersion: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := NewGetPostDraftLogic(requestCtx, &svc.ServiceContext{DB: conn}).GetPostDraft(&types.GetPostDraftRequest{PostId: postID}); !errors.Is(err, domain.ErrPostAlreadyDeleted) {
+		t.Fatalf("deleted draft read: %v", err)
 	}
 }

@@ -201,19 +201,18 @@ type GetPostData struct {
 }
 
 type GetPostDraftData struct {
-	PostId       string           `json:"postId"`
-	Status       string           `json:"status"`
-	Visibility   string           `json:"visibility"`
-	Title        string           `json:"title"`
-	Summary      string           `json:"summary"`
-	HasCover     bool             `json:"hasCover"`
-	Cover        CoverView        `json:"cover"`
-	Document     PostDocument     `json:"document"`
-	MediaAssets  []MediaAssetView `json:"mediaAssets"`
-	TagNames     []string         `json:"tagNames"`
-	PostVersion  uint64           `json:"postVersion"`
-	DraftVersion uint64           `json:"draftVersion"`
-	UpdatedAt    string           `json:"updatedAt"`
+	PostId       string      `json:"postId"`
+	Status       string      `json:"status"`
+	Visibility   string      `json:"visibility"`
+	Title        string      `json:"title"`
+	Summary      string      `json:"summary"`
+	HasCover     bool        `json:"hasCover"`
+	Cover        CoverView   `json:"cover"`
+	Document     interface{} `json:"document"`
+	TagNames     []string    `json:"tagNames"`
+	PostVersion  uint64      `json:"postVersion"`
+	DraftVersion uint64      `json:"draftVersion"`
+	UpdatedAt    string      `json:"updatedAt"`
 }
 
 type GetPostDraftRequest struct {
@@ -332,9 +331,11 @@ type PublishedPostCard struct {
 	HasCover      bool      `json:"hasCover"`
 	Cover         CoverView `json:"cover"`
 	Tags          []PostTag `json:"tags"`
+	TagsStatus    string    `json:"tagsStatus"`
 	LikeCount     uint64    `json:"likeCount"`
 	FavoriteCount uint64    `json:"favoriteCount"`
 	CommentCount  uint64    `json:"commentCount"`
+	StatsStatus   string    `json:"statsStatus"`
 	PostVersion   uint64    `json:"postVersion"`
 	PublishedAt   string    `json:"publishedAt"`
 }

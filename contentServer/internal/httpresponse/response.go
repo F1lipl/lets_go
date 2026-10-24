@@ -136,6 +136,8 @@ func codeFromError(err error) ecode.Code {
 		return ecode.TooManyTags
 	case errors.Is(err, domain.ErrTagUnavailable):
 		return ecode.TagUnavailable
+	case errors.Is(err, domain.ErrTagNotFound):
+		return ecode.TagNotFound
 	default:
 		return ecode.FromError(err)
 	}

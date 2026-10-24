@@ -18,12 +18,29 @@ type (
 		postRevisionModel
 		withSession(session sqlx.Session) PostRevisionModel
 		FindCardSnapshot(ctx context.Context, revisionID string) (*PostRevisionCardSnapshot, error)
+		FindPublicationVersions(ctx context.Context, ids []string) ([]PostPublicationVersion, error)
 	}
 
 	customPostRevisionModel struct {
 		*defaultPostRevisionModel
 	}
 )
+
+type PostPublicationVersion struct {
+	RevisionId         string `db:"revision_id"`
+	PostId             string `db:"post_id"`
+	SourceDraftVersion uint64 `db:"source_draft_version"`
+}
+
+func (m *customPostRevisionModel) FindPublicationVersions(ctx context.Context, ids []string) ([]PostPublicationVersion, error) {
+	if len(ids) == 0 {
+		return []PostPublicationVersion{}, nil
+	}
+	marks, args := listArguments(ids)
+	rows := []PostPublicationVersion{}
+	err := m.conn.QueryRowsCtx(ctx, &rows, fmt.Sprintf("select revision_id,post_id,source_draft_version from %s where revision_id in (%s)", m.table, marks), args...)
+	return rows, err
+}
 
 // PostRevisionCardSnapshot loads only the fields required for a card. Reading
 // the full revision would also load document_json and plain_text.

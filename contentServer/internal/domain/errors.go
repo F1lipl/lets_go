@@ -31,4 +31,5 @@ var (
 	ErrTagNameInvalid          = errors.New("tag name invalid")
 	ErrTooManyTags             = errors.New("too many tags")
 	ErrTagUnavailable          = errors.New("tag unavailable")
+	ErrTagNotFound             = errors.New("tag not found")
 )

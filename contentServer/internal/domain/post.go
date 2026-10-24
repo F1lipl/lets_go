@@ -42,6 +42,7 @@ type PostRepositoryInterface interface {
 	CreatePost(ctx context.Context, conn sqlx.SqlConn, post *Post, postDraft *PostDraft) error
 	SavePostDraft(ctx context.Context, conn sqlx.SqlConn, postID PostID, apply func(*Post, uint64) (*PostDraft, error)) (*PostDraft, error)
 	DeletePost(ctx context.Context, conn sqlx.SqlConn, postID PostID, apply func(*Post) error) (*PostDeletionResult, error)
+	ChangeVisibility(ctx context.Context, conn sqlx.SqlConn, postID PostID, apply func(*Post) error) (*PostVisibilityResult, error)
 	PublishPost(ctx context.Context, conn sqlx.SqlConn, postID PostID, apply func(*Post, *PostDraft) (*PostRevision, error)) (*PublicationResult, error)
 }
 
@@ -143,6 +144,35 @@ type PostDeletionResult struct {
 	PostID      PostID
 	PostVersion uint64
 	DeletedAt   time.Time
+}
+
+func (post *Post) ChangeVisibility(actorID UserID, expectedVersion uint64, visibility Visibility, now time.Time) error {
+	if err := post.CanReadDraft(actorID); err != nil {
+		return err
+	}
+	if !visibility.Valid() {
+		return ErrInvalidVisibility
+	}
+	if expectedVersion == 0 || post.Version == ^uint64(0) {
+		return ErrInvalidVersion
+	}
+	if post.Version != expectedVersion {
+		return ErrPostVersionConflict
+	}
+	if post.Visibility == visibility {
+		return nil
+	}
+	post.Visibility = visibility
+	post.Version++
+	post.UpdatedAt = now
+	return nil
+}
+
+type PostVisibilityResult struct {
+	PostID      PostID
+	Visibility  Visibility
+	PostVersion uint64
+	UpdatedAt   time.Time
 }
 
 // ReplaceDraft checks post ownership and lifecycle against the row loaded by
