@@ -1,0 +1,19 @@
+Name: count.rpc
+ListenOn: 0.0.0.0:8080
+Etcd:
+  Hosts:
+  - 127.0.0.1:2379
+  Key: count.rpc
+
+StorageRedis:
+  # REDIS_HOST, REDIS_TYPE
+  Host: 127.0.0.1:6379
+  Type: node
+
+KafkaLikeConfig:
+  # KAFKA_BROKERS (comma-separated), KAFKA_LIKE_TOPIC
+  Broker:
+    - "127.0.0.1:9092"
+  Topic: "Like_event"
+
+
