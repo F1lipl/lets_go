@@ -18,3 +18,5 @@ KafkaConsumer:
   Group: countserver
   MinBytes: 1
   MaxBytes: 10485760
+  # Keep event IDs for at least the longest expected replay window.
+  DedupTTL: 192h

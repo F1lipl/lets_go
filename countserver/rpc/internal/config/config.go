@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/segmentio/kafka-go"
@@ -16,6 +17,7 @@ type KafkaConsumerConfig struct {
 	Group    string
 	MinBytes int
 	MaxBytes int
+	DedupTTL time.Duration `json:",default=192h"`
 }
 
 func (c KafkaConsumerConfig) ReaderConfig() kafka.ReaderConfig {
