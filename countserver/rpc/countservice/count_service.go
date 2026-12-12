@@ -14,26 +14,14 @@ import (
 )
 
 type (
-	CreateContentCountReq     = pb.CreateContentCountReq
-	CreateContentCountResp    = pb.CreateContentCountResp
-	GetContentCountReq        = pb.GetContentCountReq
-	GetContentCountResp       = pb.GetContentCountResp
-	IncreaseFavoriteCountReq  = pb.IncreaseFavoriteCountReq
-	IncreaseFavoriteCountResp = pb.IncreaseFavoriteCountResp
-	IncreaseLikeCountReq      = pb.IncreaseLikeCountReq
-	IncreaseLikeCountResp     = pb.IncreaseLikeCountResp
-	ReduceFavoriteCountReq    = pb.ReduceFavoriteCountReq
-	ReduceFavoriteCountResp   = pb.ReduceFavoriteCountResp
-	ReduceLikeCountReq        = pb.ReduceLikeCountReq
-	ReduceLikeCountResp       = pb.ReduceLikeCountResp
+	BatchGetContentCountReq  = pb.BatchGetContentCountReq
+	BatchGetContentCountResp = pb.BatchGetContentCountResp
+	GetContentCountReq       = pb.GetContentCountReq
+	GetContentCountResp      = pb.GetContentCountResp
 
 	CountService interface {
-		CreateContentCount(ctx context.Context, in *CreateContentCountReq, opts ...grpc.CallOption) (*CreateContentCountResp, error)
 		GetContentCount(ctx context.Context, in *GetContentCountReq, opts ...grpc.CallOption) (*GetContentCountResp, error)
-		IncreaseLikeCount(ctx context.Context, in *IncreaseLikeCountReq, opts ...grpc.CallOption) (*IncreaseLikeCountResp, error)
-		ReduceLikeCount(ctx context.Context, in *ReduceLikeCountReq, opts ...grpc.CallOption) (*ReduceLikeCountResp, error)
-		IncreaseFavoriteCount(ctx context.Context, in *IncreaseFavoriteCountReq, opts ...grpc.CallOption) (*IncreaseFavoriteCountResp, error)
-		ReduceFavoriteCount(ctx context.Context, in *ReduceFavoriteCountReq, opts ...grpc.CallOption) (*ReduceFavoriteCountResp, error)
+		BatchGetContentCount(ctx context.Context, in *BatchGetContentCountReq, opts ...grpc.CallOption) (*BatchGetContentCountResp, error)
 	}
 
 	defaultCountService struct {
@@ -47,32 +35,12 @@ func NewCountService(cli zrpc.Client) CountService {
 	}
 }
 
-func (m *defaultCountService) CreateContentCount(ctx context.Context, in *CreateContentCountReq, opts ...grpc.CallOption) (*CreateContentCountResp, error) {
-	client := pb.NewCountServiceClient(m.cli.Conn())
-	return client.CreateContentCount(ctx, in, opts...)
-}
-
 func (m *defaultCountService) GetContentCount(ctx context.Context, in *GetContentCountReq, opts ...grpc.CallOption) (*GetContentCountResp, error) {
 	client := pb.NewCountServiceClient(m.cli.Conn())
 	return client.GetContentCount(ctx, in, opts...)
 }
 
-func (m *defaultCountService) IncreaseLikeCount(ctx context.Context, in *IncreaseLikeCountReq, opts ...grpc.CallOption) (*IncreaseLikeCountResp, error) {
+func (m *defaultCountService) BatchGetContentCount(ctx context.Context, in *BatchGetContentCountReq, opts ...grpc.CallOption) (*BatchGetContentCountResp, error) {
 	client := pb.NewCountServiceClient(m.cli.Conn())
-	return client.IncreaseLikeCount(ctx, in, opts...)
-}
-
-func (m *defaultCountService) ReduceLikeCount(ctx context.Context, in *ReduceLikeCountReq, opts ...grpc.CallOption) (*ReduceLikeCountResp, error) {
-	client := pb.NewCountServiceClient(m.cli.Conn())
-	return client.ReduceLikeCount(ctx, in, opts...)
-}
-
-func (m *defaultCountService) IncreaseFavoriteCount(ctx context.Context, in *IncreaseFavoriteCountReq, opts ...grpc.CallOption) (*IncreaseFavoriteCountResp, error) {
-	client := pb.NewCountServiceClient(m.cli.Conn())
-	return client.IncreaseFavoriteCount(ctx, in, opts...)
-}
-
-func (m *defaultCountService) ReduceFavoriteCount(ctx context.Context, in *ReduceFavoriteCountReq, opts ...grpc.CallOption) (*ReduceFavoriteCountResp, error) {
-	client := pb.NewCountServiceClient(m.cli.Conn())
-	return client.ReduceFavoriteCount(ctx, in, opts...)
+	return client.BatchGetContentCount(ctx, in, opts...)
 }

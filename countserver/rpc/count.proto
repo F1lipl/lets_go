@@ -1,67 +1,28 @@
-syntax="proto3";
-
+syntax = "proto3";
 
 package count;
 option go_package = "./pb";
 
-message CreateContentCountReq {
+message GetContentCountReq {
   string content_id = 1;
 }
 
-message CreateContentCountResp {
-  bool success = 1;
+message GetContentCountResp {
+  uint64 likes_count = 1;
+  uint64 comment_count = 2;
+  uint64 favorite_count = 3;
+  uint64 share_count = 4;
 }
 
-message GetContentCountReq{
-  string  content_id=1;
-}
-message GetContentCountResp{
-  uint64 likes_count=1;
-  uint64 comment_count=2;
-  uint64 favorite_count=3;
-  uint64 share_count=4;
+message BatchGetContentCountReq {
+  repeated string content_ids = 1;
 }
 
-message IncreaseLikeCountReq{
-  string user_id=1;
-  string content_id=2;
+message BatchGetContentCountResp {
+  map<string, GetContentCountResp> counts = 1;
 }
 
-message IncreaseLikeCountResp{
-  bool success=1;
-}
-
-message ReduceLikeCountReq{
-  string user_id=1;
-  string content_id=2;
-}
-
-message ReduceLikeCountResp{
-  bool success=1;
-}
-
-
-message IncreaseFavoriteCountReq{
-  string  user_id=1;
-  string  content_id=2;
-}
-message IncreaseFavoriteCountResp{
-  bool success=1;
-}
-
-message ReduceFavoriteCountReq{
-  string user_id=1;
-  string content_id=2;
-}
-
-message ReduceFavoriteCountResp{
-  bool success=1;
-}
-service CountService{
-  rpc CreateContentCount(CreateContentCountReq) returns (CreateContentCountResp);
+service CountService {
   rpc GetContentCount(GetContentCountReq) returns (GetContentCountResp);
-  rpc IncreaseLikeCount(IncreaseLikeCountReq) returns(IncreaseLikeCountResp);
-  rpc ReduceLikeCount(ReduceLikeCountReq) returns(ReduceLikeCountResp);
-  rpc IncreaseFavoriteCount(IncreaseFavoriteCountReq) returns(IncreaseFavoriteCountResp);
-  rpc ReduceFavoriteCount(ReduceFavoriteCountReq) returns(ReduceFavoriteCountResp);
+  rpc BatchGetContentCount(BatchGetContentCountReq) returns (BatchGetContentCountResp);
 }

@@ -5,18 +5,35 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/segmentio/kafka-go"
 	"github.com/zeromicro/go-zero/core/stores/redis"
 	"github.com/zeromicro/go-zero/zrpc"
 )
 
-type LikeCountConfig struct {
-	Broker []string
-	Topic  string
+type KafkaConsumerConfig struct {
+	Brokers  []string
+	Topic    string
+	Group    string
+	MinBytes int
+	MaxBytes int
 }
+
+func (c KafkaConsumerConfig) ReaderConfig() kafka.ReaderConfig {
+	return kafka.ReaderConfig{
+		Brokers:        c.Brokers,
+		Topic:          c.Topic,
+		GroupID:        c.Group,
+		MinBytes:       c.MinBytes,
+		MaxBytes:       c.MaxBytes,
+		StartOffset:    kafka.FirstOffset,
+		CommitInterval: 0,
+	}
+}
+
 type Config struct {
 	zrpc.RpcServerConf
-	StorageRedis    *redis.RedisConf
-	KafkaLikeConfig *LikeCountConfig
+	StorageRedis  *redis.RedisConf
+	KafkaConsumer KafkaConsumerConfig
 }
 
 // ApplyEnvironment overrides the Redis and Kafka settings loaded from YAML.
@@ -30,9 +47,12 @@ func (c *Config) ApplyEnvironment() {
 	if brokers := strings.FieldsFunc(os.Getenv("KAFKA_BROKERS"), func(r rune) bool {
 		return r == ',' || unicode.IsSpace(r)
 	}); len(brokers) > 0 {
-		c.KafkaLikeConfig.Broker = brokers
+		c.KafkaConsumer.Brokers = brokers
 	}
-	if topic := os.Getenv("KAFKA_LIKE_TOPIC"); topic != "" {
-		c.KafkaLikeConfig.Topic = topic
+	if topic := os.Getenv("KAFKA_TOPIC"); topic != "" {
+		c.KafkaConsumer.Topic = topic
+	}
+	if group := os.Getenv("KAFKA_GROUP"); group != "" {
+		c.KafkaConsumer.Group = group
 	}
 }

@@ -23,32 +23,12 @@ func NewCountServiceServer(svcCtx *svc.ServiceContext) *CountServiceServer {
 	}
 }
 
-func (s *CountServiceServer) CreateContentCount(ctx context.Context, in *pb.CreateContentCountReq) (*pb.CreateContentCountResp, error) {
-	l := logic.NewCreateContentCountLogic(ctx, s.svcCtx)
-	return l.CreateContentCount(in)
-}
-
 func (s *CountServiceServer) GetContentCount(ctx context.Context, in *pb.GetContentCountReq) (*pb.GetContentCountResp, error) {
 	l := logic.NewGetContentCountLogic(ctx, s.svcCtx)
 	return l.GetContentCount(in)
 }
 
-func (s *CountServiceServer) IncreaseLikeCount(ctx context.Context, in *pb.IncreaseLikeCountReq) (*pb.IncreaseLikeCountResp, error) {
-	l := logic.NewIncreaseLikeCountLogic(ctx, s.svcCtx)
-	return l.IncreaseLikeCount(in)
-}
-
-func (s *CountServiceServer) ReduceLikeCount(ctx context.Context, in *pb.ReduceLikeCountReq) (*pb.ReduceLikeCountResp, error) {
-	l := logic.NewReduceLikeCountLogic(ctx, s.svcCtx)
-	return l.ReduceLikeCount(in)
-}
-
-func (s *CountServiceServer) IncreaseFavoriteCount(ctx context.Context, in *pb.IncreaseFavoriteCountReq) (*pb.IncreaseFavoriteCountResp, error) {
-	l := logic.NewIncreaseFavoriteCountLogic(ctx, s.svcCtx)
-	return l.IncreaseFavoriteCount(in)
-}
-
-func (s *CountServiceServer) ReduceFavoriteCount(ctx context.Context, in *pb.ReduceFavoriteCountReq) (*pb.ReduceFavoriteCountResp, error) {
-	l := logic.NewReduceFavoriteCountLogic(ctx, s.svcCtx)
-	return l.ReduceFavoriteCount(in)
+func (s *CountServiceServer) BatchGetContentCount(ctx context.Context, in *pb.BatchGetContentCountReq) (*pb.BatchGetContentCountResp, error) {
+	l := logic.NewBatchGetContentCountLogic(ctx, s.svcCtx)
+	return l.BatchGetContentCount(in)
 }

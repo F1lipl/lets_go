@@ -19,24 +19,16 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	CountService_CreateContentCount_FullMethodName    = "/count.CountService/CreateContentCount"
-	CountService_GetContentCount_FullMethodName       = "/count.CountService/GetContentCount"
-	CountService_IncreaseLikeCount_FullMethodName     = "/count.CountService/IncreaseLikeCount"
-	CountService_ReduceLikeCount_FullMethodName       = "/count.CountService/ReduceLikeCount"
-	CountService_IncreaseFavoriteCount_FullMethodName = "/count.CountService/IncreaseFavoriteCount"
-	CountService_ReduceFavoriteCount_FullMethodName   = "/count.CountService/ReduceFavoriteCount"
+	CountService_GetContentCount_FullMethodName      = "/count.CountService/GetContentCount"
+	CountService_BatchGetContentCount_FullMethodName = "/count.CountService/BatchGetContentCount"
 )
 
 // CountServiceClient is the client API for CountService service.
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 type CountServiceClient interface {
-	CreateContentCount(ctx context.Context, in *CreateContentCountReq, opts ...grpc.CallOption) (*CreateContentCountResp, error)
 	GetContentCount(ctx context.Context, in *GetContentCountReq, opts ...grpc.CallOption) (*GetContentCountResp, error)
-	IncreaseLikeCount(ctx context.Context, in *IncreaseLikeCountReq, opts ...grpc.CallOption) (*IncreaseLikeCountResp, error)
-	ReduceLikeCount(ctx context.Context, in *ReduceLikeCountReq, opts ...grpc.CallOption) (*ReduceLikeCountResp, error)
-	IncreaseFavoriteCount(ctx context.Context, in *IncreaseFavoriteCountReq, opts ...grpc.CallOption) (*IncreaseFavoriteCountResp, error)
-	ReduceFavoriteCount(ctx context.Context, in *ReduceFavoriteCountReq, opts ...grpc.CallOption) (*ReduceFavoriteCountResp, error)
+	BatchGetContentCount(ctx context.Context, in *BatchGetContentCountReq, opts ...grpc.CallOption) (*BatchGetContentCountResp, error)
 }
 
 type countServiceClient struct {
@@ -45,16 +37,6 @@ type countServiceClient struct {
 
 func NewCountServiceClient(cc grpc.ClientConnInterface) CountServiceClient {
 	return &countServiceClient{cc}
-}
-
-func (c *countServiceClient) CreateContentCount(ctx context.Context, in *CreateContentCountReq, opts ...grpc.CallOption) (*CreateContentCountResp, error) {
-	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(CreateContentCountResp)
-	err := c.cc.Invoke(ctx, CountService_CreateContentCount_FullMethodName, in, out, cOpts...)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
 }
 
 func (c *countServiceClient) GetContentCount(ctx context.Context, in *GetContentCountReq, opts ...grpc.CallOption) (*GetContentCountResp, error) {
@@ -67,40 +49,10 @@ func (c *countServiceClient) GetContentCount(ctx context.Context, in *GetContent
 	return out, nil
 }
 
-func (c *countServiceClient) IncreaseLikeCount(ctx context.Context, in *IncreaseLikeCountReq, opts ...grpc.CallOption) (*IncreaseLikeCountResp, error) {
+func (c *countServiceClient) BatchGetContentCount(ctx context.Context, in *BatchGetContentCountReq, opts ...grpc.CallOption) (*BatchGetContentCountResp, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(IncreaseLikeCountResp)
-	err := c.cc.Invoke(ctx, CountService_IncreaseLikeCount_FullMethodName, in, out, cOpts...)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-func (c *countServiceClient) ReduceLikeCount(ctx context.Context, in *ReduceLikeCountReq, opts ...grpc.CallOption) (*ReduceLikeCountResp, error) {
-	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(ReduceLikeCountResp)
-	err := c.cc.Invoke(ctx, CountService_ReduceLikeCount_FullMethodName, in, out, cOpts...)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-func (c *countServiceClient) IncreaseFavoriteCount(ctx context.Context, in *IncreaseFavoriteCountReq, opts ...grpc.CallOption) (*IncreaseFavoriteCountResp, error) {
-	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(IncreaseFavoriteCountResp)
-	err := c.cc.Invoke(ctx, CountService_IncreaseFavoriteCount_FullMethodName, in, out, cOpts...)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-func (c *countServiceClient) ReduceFavoriteCount(ctx context.Context, in *ReduceFavoriteCountReq, opts ...grpc.CallOption) (*ReduceFavoriteCountResp, error) {
-	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(ReduceFavoriteCountResp)
-	err := c.cc.Invoke(ctx, CountService_ReduceFavoriteCount_FullMethodName, in, out, cOpts...)
+	out := new(BatchGetContentCountResp)
+	err := c.cc.Invoke(ctx, CountService_BatchGetContentCount_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -111,12 +63,8 @@ func (c *countServiceClient) ReduceFavoriteCount(ctx context.Context, in *Reduce
 // All implementations must embed UnimplementedCountServiceServer
 // for forward compatibility.
 type CountServiceServer interface {
-	CreateContentCount(context.Context, *CreateContentCountReq) (*CreateContentCountResp, error)
 	GetContentCount(context.Context, *GetContentCountReq) (*GetContentCountResp, error)
-	IncreaseLikeCount(context.Context, *IncreaseLikeCountReq) (*IncreaseLikeCountResp, error)
-	ReduceLikeCount(context.Context, *ReduceLikeCountReq) (*ReduceLikeCountResp, error)
-	IncreaseFavoriteCount(context.Context, *IncreaseFavoriteCountReq) (*IncreaseFavoriteCountResp, error)
-	ReduceFavoriteCount(context.Context, *ReduceFavoriteCountReq) (*ReduceFavoriteCountResp, error)
+	BatchGetContentCount(context.Context, *BatchGetContentCountReq) (*BatchGetContentCountResp, error)
 	mustEmbedUnimplementedCountServiceServer()
 }
 
@@ -127,23 +75,11 @@ type CountServiceServer interface {
 // pointer dereference when methods are called.
 type UnimplementedCountServiceServer struct{}
 
-func (UnimplementedCountServiceServer) CreateContentCount(context.Context, *CreateContentCountReq) (*CreateContentCountResp, error) {
-	return nil, status.Error(codes.Unimplemented, "method CreateContentCount not implemented")
-}
 func (UnimplementedCountServiceServer) GetContentCount(context.Context, *GetContentCountReq) (*GetContentCountResp, error) {
 	return nil, status.Error(codes.Unimplemented, "method GetContentCount not implemented")
 }
-func (UnimplementedCountServiceServer) IncreaseLikeCount(context.Context, *IncreaseLikeCountReq) (*IncreaseLikeCountResp, error) {
-	return nil, status.Error(codes.Unimplemented, "method IncreaseLikeCount not implemented")
-}
-func (UnimplementedCountServiceServer) ReduceLikeCount(context.Context, *ReduceLikeCountReq) (*ReduceLikeCountResp, error) {
-	return nil, status.Error(codes.Unimplemented, "method ReduceLikeCount not implemented")
-}
-func (UnimplementedCountServiceServer) IncreaseFavoriteCount(context.Context, *IncreaseFavoriteCountReq) (*IncreaseFavoriteCountResp, error) {
-	return nil, status.Error(codes.Unimplemented, "method IncreaseFavoriteCount not implemented")
-}
-func (UnimplementedCountServiceServer) ReduceFavoriteCount(context.Context, *ReduceFavoriteCountReq) (*ReduceFavoriteCountResp, error) {
-	return nil, status.Error(codes.Unimplemented, "method ReduceFavoriteCount not implemented")
+func (UnimplementedCountServiceServer) BatchGetContentCount(context.Context, *BatchGetContentCountReq) (*BatchGetContentCountResp, error) {
+	return nil, status.Error(codes.Unimplemented, "method BatchGetContentCount not implemented")
 }
 func (UnimplementedCountServiceServer) mustEmbedUnimplementedCountServiceServer() {}
 func (UnimplementedCountServiceServer) testEmbeddedByValue()                      {}
@@ -166,24 +102,6 @@ func RegisterCountServiceServer(s grpc.ServiceRegistrar, srv CountServiceServer)
 	s.RegisterService(&CountService_ServiceDesc, srv)
 }
 
-func _CountService_CreateContentCount_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(CreateContentCountReq)
-	if err := dec(in); err != nil {
-		return nil, err
-	}
-	if interceptor == nil {
-		return srv.(CountServiceServer).CreateContentCount(ctx, in)
-	}
-	info := &grpc.UnaryServerInfo{
-		Server:     srv,
-		FullMethod: CountService_CreateContentCount_FullMethodName,
-	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(CountServiceServer).CreateContentCount(ctx, req.(*CreateContentCountReq))
-	}
-	return interceptor(ctx, in, info, handler)
-}
-
 func _CountService_GetContentCount_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(GetContentCountReq)
 	if err := dec(in); err != nil {
@@ -202,74 +120,20 @@ func _CountService_GetContentCount_Handler(srv interface{}, ctx context.Context,
 	return interceptor(ctx, in, info, handler)
 }
 
-func _CountService_IncreaseLikeCount_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(IncreaseLikeCountReq)
+func _CountService_BatchGetContentCount_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(BatchGetContentCountReq)
 	if err := dec(in); err != nil {
 		return nil, err
 	}
 	if interceptor == nil {
-		return srv.(CountServiceServer).IncreaseLikeCount(ctx, in)
+		return srv.(CountServiceServer).BatchGetContentCount(ctx, in)
 	}
 	info := &grpc.UnaryServerInfo{
 		Server:     srv,
-		FullMethod: CountService_IncreaseLikeCount_FullMethodName,
+		FullMethod: CountService_BatchGetContentCount_FullMethodName,
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(CountServiceServer).IncreaseLikeCount(ctx, req.(*IncreaseLikeCountReq))
-	}
-	return interceptor(ctx, in, info, handler)
-}
-
-func _CountService_ReduceLikeCount_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(ReduceLikeCountReq)
-	if err := dec(in); err != nil {
-		return nil, err
-	}
-	if interceptor == nil {
-		return srv.(CountServiceServer).ReduceLikeCount(ctx, in)
-	}
-	info := &grpc.UnaryServerInfo{
-		Server:     srv,
-		FullMethod: CountService_ReduceLikeCount_FullMethodName,
-	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(CountServiceServer).ReduceLikeCount(ctx, req.(*ReduceLikeCountReq))
-	}
-	return interceptor(ctx, in, info, handler)
-}
-
-func _CountService_IncreaseFavoriteCount_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(IncreaseFavoriteCountReq)
-	if err := dec(in); err != nil {
-		return nil, err
-	}
-	if interceptor == nil {
-		return srv.(CountServiceServer).IncreaseFavoriteCount(ctx, in)
-	}
-	info := &grpc.UnaryServerInfo{
-		Server:     srv,
-		FullMethod: CountService_IncreaseFavoriteCount_FullMethodName,
-	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(CountServiceServer).IncreaseFavoriteCount(ctx, req.(*IncreaseFavoriteCountReq))
-	}
-	return interceptor(ctx, in, info, handler)
-}
-
-func _CountService_ReduceFavoriteCount_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(ReduceFavoriteCountReq)
-	if err := dec(in); err != nil {
-		return nil, err
-	}
-	if interceptor == nil {
-		return srv.(CountServiceServer).ReduceFavoriteCount(ctx, in)
-	}
-	info := &grpc.UnaryServerInfo{
-		Server:     srv,
-		FullMethod: CountService_ReduceFavoriteCount_FullMethodName,
-	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(CountServiceServer).ReduceFavoriteCount(ctx, req.(*ReduceFavoriteCountReq))
+		return srv.(CountServiceServer).BatchGetContentCount(ctx, req.(*BatchGetContentCountReq))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -282,28 +146,12 @@ var CountService_ServiceDesc = grpc.ServiceDesc{
 	HandlerType: (*CountServiceServer)(nil),
 	Methods: []grpc.MethodDesc{
 		{
-			MethodName: "CreateContentCount",
-			Handler:    _CountService_CreateContentCount_Handler,
-		},
-		{
 			MethodName: "GetContentCount",
 			Handler:    _CountService_GetContentCount_Handler,
 		},
 		{
-			MethodName: "IncreaseLikeCount",
-			Handler:    _CountService_IncreaseLikeCount_Handler,
-		},
-		{
-			MethodName: "ReduceLikeCount",
-			Handler:    _CountService_ReduceLikeCount_Handler,
-		},
-		{
-			MethodName: "IncreaseFavoriteCount",
-			Handler:    _CountService_IncreaseFavoriteCount_Handler,
-		},
-		{
-			MethodName: "ReduceFavoriteCount",
-			Handler:    _CountService_ReduceFavoriteCount_Handler,
+			MethodName: "BatchGetContentCount",
+			Handler:    _CountService_BatchGetContentCount_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

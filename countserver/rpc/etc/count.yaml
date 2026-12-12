@@ -10,10 +10,11 @@ StorageRedis:
   Host: 127.0.0.1:6379
   Type: node
 
-KafkaLikeConfig:
-  # KAFKA_BROKERS (comma-separated), KAFKA_LIKE_TOPIC
-  Broker:
+KafkaConsumer:
+  # KAFKA_BROKERS (comma-separated), KAFKA_TOPIC, KAFKA_GROUP
+  Brokers:
     - "127.0.0.1:9092"
-  Topic: "Like_event"
-
-
+  Topic: content_count_event
+  Group: countserver
+  MinBytes: 1
+  MaxBytes: 10485760

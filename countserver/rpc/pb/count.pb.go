@@ -21,94 +21,6 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
-type CreateContentCountReq struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	ContentId     string                 `protobuf:"bytes,1,opt,name=content_id,json=contentId,proto3" json:"content_id,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *CreateContentCountReq) Reset() {
-	*x = CreateContentCountReq{}
-	mi := &file_count_proto_msgTypes[0]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *CreateContentCountReq) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*CreateContentCountReq) ProtoMessage() {}
-
-func (x *CreateContentCountReq) ProtoReflect() protoreflect.Message {
-	mi := &file_count_proto_msgTypes[0]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use CreateContentCountReq.ProtoReflect.Descriptor instead.
-func (*CreateContentCountReq) Descriptor() ([]byte, []int) {
-	return file_count_proto_rawDescGZIP(), []int{0}
-}
-
-func (x *CreateContentCountReq) GetContentId() string {
-	if x != nil {
-		return x.ContentId
-	}
-	return ""
-}
-
-type CreateContentCountResp struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Success       bool                   `protobuf:"varint,1,opt,name=success,proto3" json:"success,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *CreateContentCountResp) Reset() {
-	*x = CreateContentCountResp{}
-	mi := &file_count_proto_msgTypes[1]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *CreateContentCountResp) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*CreateContentCountResp) ProtoMessage() {}
-
-func (x *CreateContentCountResp) ProtoReflect() protoreflect.Message {
-	mi := &file_count_proto_msgTypes[1]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use CreateContentCountResp.ProtoReflect.Descriptor instead.
-func (*CreateContentCountResp) Descriptor() ([]byte, []int) {
-	return file_count_proto_rawDescGZIP(), []int{1}
-}
-
-func (x *CreateContentCountResp) GetSuccess() bool {
-	if x != nil {
-		return x.Success
-	}
-	return false
-}
-
 type GetContentCountReq struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	ContentId     string                 `protobuf:"bytes,1,opt,name=content_id,json=contentId,proto3" json:"content_id,omitempty"`
@@ -118,7 +30,7 @@ type GetContentCountReq struct {
 
 func (x *GetContentCountReq) Reset() {
 	*x = GetContentCountReq{}
-	mi := &file_count_proto_msgTypes[2]
+	mi := &file_count_proto_msgTypes[0]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -130,7 +42,7 @@ func (x *GetContentCountReq) String() string {
 func (*GetContentCountReq) ProtoMessage() {}
 
 func (x *GetContentCountReq) ProtoReflect() protoreflect.Message {
-	mi := &file_count_proto_msgTypes[2]
+	mi := &file_count_proto_msgTypes[0]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -143,7 +55,7 @@ func (x *GetContentCountReq) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetContentCountReq.ProtoReflect.Descriptor instead.
 func (*GetContentCountReq) Descriptor() ([]byte, []int) {
-	return file_count_proto_rawDescGZIP(), []int{2}
+	return file_count_proto_rawDescGZIP(), []int{0}
 }
 
 func (x *GetContentCountReq) GetContentId() string {
@@ -165,7 +77,7 @@ type GetContentCountResp struct {
 
 func (x *GetContentCountResp) Reset() {
 	*x = GetContentCountResp{}
-	mi := &file_count_proto_msgTypes[3]
+	mi := &file_count_proto_msgTypes[1]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -177,7 +89,7 @@ func (x *GetContentCountResp) String() string {
 func (*GetContentCountResp) ProtoMessage() {}
 
 func (x *GetContentCountResp) ProtoReflect() protoreflect.Message {
-	mi := &file_count_proto_msgTypes[3]
+	mi := &file_count_proto_msgTypes[1]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -190,7 +102,7 @@ func (x *GetContentCountResp) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetContentCountResp.ProtoReflect.Descriptor instead.
 func (*GetContentCountResp) Descriptor() ([]byte, []int) {
-	return file_count_proto_rawDescGZIP(), []int{3}
+	return file_count_proto_rawDescGZIP(), []int{1}
 }
 
 func (x *GetContentCountResp) GetLikesCount() uint64 {
@@ -221,29 +133,28 @@ func (x *GetContentCountResp) GetShareCount() uint64 {
 	return 0
 }
 
-type IncreaseLikeCountReq struct {
+type BatchGetContentCountReq struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	UserId        string                 `protobuf:"bytes,1,opt,name=user_id,json=userId,proto3" json:"user_id,omitempty"`
-	ContentId     string                 `protobuf:"bytes,2,opt,name=content_id,json=contentId,proto3" json:"content_id,omitempty"`
+	ContentIds    []string               `protobuf:"bytes,1,rep,name=content_ids,json=contentIds,proto3" json:"content_ids,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *IncreaseLikeCountReq) Reset() {
-	*x = IncreaseLikeCountReq{}
-	mi := &file_count_proto_msgTypes[4]
+func (x *BatchGetContentCountReq) Reset() {
+	*x = BatchGetContentCountReq{}
+	mi := &file_count_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *IncreaseLikeCountReq) String() string {
+func (x *BatchGetContentCountReq) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*IncreaseLikeCountReq) ProtoMessage() {}
+func (*BatchGetContentCountReq) ProtoMessage() {}
 
-func (x *IncreaseLikeCountReq) ProtoReflect() protoreflect.Message {
-	mi := &file_count_proto_msgTypes[4]
+func (x *BatchGetContentCountReq) ProtoReflect() protoreflect.Message {
+	mi := &file_count_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -254,47 +165,40 @@ func (x *IncreaseLikeCountReq) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use IncreaseLikeCountReq.ProtoReflect.Descriptor instead.
-func (*IncreaseLikeCountReq) Descriptor() ([]byte, []int) {
-	return file_count_proto_rawDescGZIP(), []int{4}
+// Deprecated: Use BatchGetContentCountReq.ProtoReflect.Descriptor instead.
+func (*BatchGetContentCountReq) Descriptor() ([]byte, []int) {
+	return file_count_proto_rawDescGZIP(), []int{2}
 }
 
-func (x *IncreaseLikeCountReq) GetUserId() string {
+func (x *BatchGetContentCountReq) GetContentIds() []string {
 	if x != nil {
-		return x.UserId
+		return x.ContentIds
 	}
-	return ""
+	return nil
 }
 
-func (x *IncreaseLikeCountReq) GetContentId() string {
-	if x != nil {
-		return x.ContentId
-	}
-	return ""
-}
-
-type IncreaseLikeCountResp struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Success       bool                   `protobuf:"varint,1,opt,name=success,proto3" json:"success,omitempty"`
+type BatchGetContentCountResp struct {
+	state         protoimpl.MessageState          `protogen:"open.v1"`
+	Counts        map[string]*GetContentCountResp `protobuf:"bytes,1,rep,name=counts,proto3" json:"counts,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *IncreaseLikeCountResp) Reset() {
-	*x = IncreaseLikeCountResp{}
-	mi := &file_count_proto_msgTypes[5]
+func (x *BatchGetContentCountResp) Reset() {
+	*x = BatchGetContentCountResp{}
+	mi := &file_count_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *IncreaseLikeCountResp) String() string {
+func (x *BatchGetContentCountResp) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*IncreaseLikeCountResp) ProtoMessage() {}
+func (*BatchGetContentCountResp) ProtoMessage() {}
 
-func (x *IncreaseLikeCountResp) ProtoReflect() protoreflect.Message {
-	mi := &file_count_proto_msgTypes[5]
+func (x *BatchGetContentCountResp) ProtoReflect() protoreflect.Message {
+	mi := &file_count_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -305,316 +209,23 @@ func (x *IncreaseLikeCountResp) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use IncreaseLikeCountResp.ProtoReflect.Descriptor instead.
-func (*IncreaseLikeCountResp) Descriptor() ([]byte, []int) {
-	return file_count_proto_rawDescGZIP(), []int{5}
+// Deprecated: Use BatchGetContentCountResp.ProtoReflect.Descriptor instead.
+func (*BatchGetContentCountResp) Descriptor() ([]byte, []int) {
+	return file_count_proto_rawDescGZIP(), []int{3}
 }
 
-func (x *IncreaseLikeCountResp) GetSuccess() bool {
+func (x *BatchGetContentCountResp) GetCounts() map[string]*GetContentCountResp {
 	if x != nil {
-		return x.Success
+		return x.Counts
 	}
-	return false
-}
-
-type ReduceLikeCountReq struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	UserId        string                 `protobuf:"bytes,1,opt,name=user_id,json=userId,proto3" json:"user_id,omitempty"`
-	ContentId     string                 `protobuf:"bytes,2,opt,name=content_id,json=contentId,proto3" json:"content_id,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *ReduceLikeCountReq) Reset() {
-	*x = ReduceLikeCountReq{}
-	mi := &file_count_proto_msgTypes[6]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *ReduceLikeCountReq) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*ReduceLikeCountReq) ProtoMessage() {}
-
-func (x *ReduceLikeCountReq) ProtoReflect() protoreflect.Message {
-	mi := &file_count_proto_msgTypes[6]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use ReduceLikeCountReq.ProtoReflect.Descriptor instead.
-func (*ReduceLikeCountReq) Descriptor() ([]byte, []int) {
-	return file_count_proto_rawDescGZIP(), []int{6}
-}
-
-func (x *ReduceLikeCountReq) GetUserId() string {
-	if x != nil {
-		return x.UserId
-	}
-	return ""
-}
-
-func (x *ReduceLikeCountReq) GetContentId() string {
-	if x != nil {
-		return x.ContentId
-	}
-	return ""
-}
-
-type ReduceLikeCountResp struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Success       bool                   `protobuf:"varint,1,opt,name=success,proto3" json:"success,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *ReduceLikeCountResp) Reset() {
-	*x = ReduceLikeCountResp{}
-	mi := &file_count_proto_msgTypes[7]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *ReduceLikeCountResp) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*ReduceLikeCountResp) ProtoMessage() {}
-
-func (x *ReduceLikeCountResp) ProtoReflect() protoreflect.Message {
-	mi := &file_count_proto_msgTypes[7]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use ReduceLikeCountResp.ProtoReflect.Descriptor instead.
-func (*ReduceLikeCountResp) Descriptor() ([]byte, []int) {
-	return file_count_proto_rawDescGZIP(), []int{7}
-}
-
-func (x *ReduceLikeCountResp) GetSuccess() bool {
-	if x != nil {
-		return x.Success
-	}
-	return false
-}
-
-type IncreaseFavoriteCountReq struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	UserId        string                 `protobuf:"bytes,1,opt,name=user_id,json=userId,proto3" json:"user_id,omitempty"`
-	ContentId     string                 `protobuf:"bytes,2,opt,name=content_id,json=contentId,proto3" json:"content_id,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *IncreaseFavoriteCountReq) Reset() {
-	*x = IncreaseFavoriteCountReq{}
-	mi := &file_count_proto_msgTypes[8]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *IncreaseFavoriteCountReq) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*IncreaseFavoriteCountReq) ProtoMessage() {}
-
-func (x *IncreaseFavoriteCountReq) ProtoReflect() protoreflect.Message {
-	mi := &file_count_proto_msgTypes[8]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use IncreaseFavoriteCountReq.ProtoReflect.Descriptor instead.
-func (*IncreaseFavoriteCountReq) Descriptor() ([]byte, []int) {
-	return file_count_proto_rawDescGZIP(), []int{8}
-}
-
-func (x *IncreaseFavoriteCountReq) GetUserId() string {
-	if x != nil {
-		return x.UserId
-	}
-	return ""
-}
-
-func (x *IncreaseFavoriteCountReq) GetContentId() string {
-	if x != nil {
-		return x.ContentId
-	}
-	return ""
-}
-
-type IncreaseFavoriteCountResp struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Success       bool                   `protobuf:"varint,1,opt,name=success,proto3" json:"success,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *IncreaseFavoriteCountResp) Reset() {
-	*x = IncreaseFavoriteCountResp{}
-	mi := &file_count_proto_msgTypes[9]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *IncreaseFavoriteCountResp) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*IncreaseFavoriteCountResp) ProtoMessage() {}
-
-func (x *IncreaseFavoriteCountResp) ProtoReflect() protoreflect.Message {
-	mi := &file_count_proto_msgTypes[9]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use IncreaseFavoriteCountResp.ProtoReflect.Descriptor instead.
-func (*IncreaseFavoriteCountResp) Descriptor() ([]byte, []int) {
-	return file_count_proto_rawDescGZIP(), []int{9}
-}
-
-func (x *IncreaseFavoriteCountResp) GetSuccess() bool {
-	if x != nil {
-		return x.Success
-	}
-	return false
-}
-
-type ReduceFavoriteCountReq struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	UserId        string                 `protobuf:"bytes,1,opt,name=user_id,json=userId,proto3" json:"user_id,omitempty"`
-	ContentId     string                 `protobuf:"bytes,2,opt,name=content_id,json=contentId,proto3" json:"content_id,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *ReduceFavoriteCountReq) Reset() {
-	*x = ReduceFavoriteCountReq{}
-	mi := &file_count_proto_msgTypes[10]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *ReduceFavoriteCountReq) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*ReduceFavoriteCountReq) ProtoMessage() {}
-
-func (x *ReduceFavoriteCountReq) ProtoReflect() protoreflect.Message {
-	mi := &file_count_proto_msgTypes[10]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use ReduceFavoriteCountReq.ProtoReflect.Descriptor instead.
-func (*ReduceFavoriteCountReq) Descriptor() ([]byte, []int) {
-	return file_count_proto_rawDescGZIP(), []int{10}
-}
-
-func (x *ReduceFavoriteCountReq) GetUserId() string {
-	if x != nil {
-		return x.UserId
-	}
-	return ""
-}
-
-func (x *ReduceFavoriteCountReq) GetContentId() string {
-	if x != nil {
-		return x.ContentId
-	}
-	return ""
-}
-
-type ReduceFavoriteCountResp struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Success       bool                   `protobuf:"varint,1,opt,name=success,proto3" json:"success,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *ReduceFavoriteCountResp) Reset() {
-	*x = ReduceFavoriteCountResp{}
-	mi := &file_count_proto_msgTypes[11]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *ReduceFavoriteCountResp) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*ReduceFavoriteCountResp) ProtoMessage() {}
-
-func (x *ReduceFavoriteCountResp) ProtoReflect() protoreflect.Message {
-	mi := &file_count_proto_msgTypes[11]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use ReduceFavoriteCountResp.ProtoReflect.Descriptor instead.
-func (*ReduceFavoriteCountResp) Descriptor() ([]byte, []int) {
-	return file_count_proto_rawDescGZIP(), []int{11}
-}
-
-func (x *ReduceFavoriteCountResp) GetSuccess() bool {
-	if x != nil {
-		return x.Success
-	}
-	return false
+	return nil
 }
 
 var File_count_proto protoreflect.FileDescriptor
 
 const file_count_proto_rawDesc = "" +
 	"\n" +
-	"\vcount.proto\x12\x05count\"6\n" +
-	"\x15CreateContentCountReq\x12\x1d\n" +
-	"\n" +
-	"content_id\x18\x01 \x01(\tR\tcontentId\"2\n" +
-	"\x16CreateContentCountResp\x12\x18\n" +
-	"\asuccess\x18\x01 \x01(\bR\asuccess\"3\n" +
+	"\vcount.proto\x12\x05count\"3\n" +
 	"\x12GetContentCountReq\x12\x1d\n" +
 	"\n" +
 	"content_id\x18\x01 \x01(\tR\tcontentId\"\xa3\x01\n" +
@@ -624,38 +235,18 @@ const file_count_proto_rawDesc = "" +
 	"\rcomment_count\x18\x02 \x01(\x04R\fcommentCount\x12%\n" +
 	"\x0efavorite_count\x18\x03 \x01(\x04R\rfavoriteCount\x12\x1f\n" +
 	"\vshare_count\x18\x04 \x01(\x04R\n" +
-	"shareCount\"N\n" +
-	"\x14IncreaseLikeCountReq\x12\x17\n" +
-	"\auser_id\x18\x01 \x01(\tR\x06userId\x12\x1d\n" +
-	"\n" +
-	"content_id\x18\x02 \x01(\tR\tcontentId\"1\n" +
-	"\x15IncreaseLikeCountResp\x12\x18\n" +
-	"\asuccess\x18\x01 \x01(\bR\asuccess\"L\n" +
-	"\x12ReduceLikeCountReq\x12\x17\n" +
-	"\auser_id\x18\x01 \x01(\tR\x06userId\x12\x1d\n" +
-	"\n" +
-	"content_id\x18\x02 \x01(\tR\tcontentId\"/\n" +
-	"\x13ReduceLikeCountResp\x12\x18\n" +
-	"\asuccess\x18\x01 \x01(\bR\asuccess\"R\n" +
-	"\x18IncreaseFavoriteCountReq\x12\x17\n" +
-	"\auser_id\x18\x01 \x01(\tR\x06userId\x12\x1d\n" +
-	"\n" +
-	"content_id\x18\x02 \x01(\tR\tcontentId\"5\n" +
-	"\x19IncreaseFavoriteCountResp\x12\x18\n" +
-	"\asuccess\x18\x01 \x01(\bR\asuccess\"P\n" +
-	"\x16ReduceFavoriteCountReq\x12\x17\n" +
-	"\auser_id\x18\x01 \x01(\tR\x06userId\x12\x1d\n" +
-	"\n" +
-	"content_id\x18\x02 \x01(\tR\tcontentId\"3\n" +
-	"\x17ReduceFavoriteCountResp\x12\x18\n" +
-	"\asuccess\x18\x01 \x01(\bR\asuccess2\xf7\x03\n" +
-	"\fCountService\x12Q\n" +
-	"\x12CreateContentCount\x12\x1c.count.CreateContentCountReq\x1a\x1d.count.CreateContentCountResp\x12H\n" +
-	"\x0fGetContentCount\x12\x19.count.GetContentCountReq\x1a\x1a.count.GetContentCountResp\x12N\n" +
-	"\x11IncreaseLikeCount\x12\x1b.count.IncreaseLikeCountReq\x1a\x1c.count.IncreaseLikeCountResp\x12H\n" +
-	"\x0fReduceLikeCount\x12\x19.count.ReduceLikeCountReq\x1a\x1a.count.ReduceLikeCountResp\x12Z\n" +
-	"\x15IncreaseFavoriteCount\x12\x1f.count.IncreaseFavoriteCountReq\x1a .count.IncreaseFavoriteCountResp\x12T\n" +
-	"\x13ReduceFavoriteCount\x12\x1d.count.ReduceFavoriteCountReq\x1a\x1e.count.ReduceFavoriteCountRespB\x06Z\x04./pbb\x06proto3"
+	"shareCount\":\n" +
+	"\x17BatchGetContentCountReq\x12\x1f\n" +
+	"\vcontent_ids\x18\x01 \x03(\tR\n" +
+	"contentIds\"\xb6\x01\n" +
+	"\x18BatchGetContentCountResp\x12C\n" +
+	"\x06counts\x18\x01 \x03(\v2+.count.BatchGetContentCountResp.CountsEntryR\x06counts\x1aU\n" +
+	"\vCountsEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x120\n" +
+	"\x05value\x18\x02 \x01(\v2\x1a.count.GetContentCountRespR\x05value:\x028\x012\xb1\x01\n" +
+	"\fCountService\x12H\n" +
+	"\x0fGetContentCount\x12\x19.count.GetContentCountReq\x1a\x1a.count.GetContentCountResp\x12W\n" +
+	"\x14BatchGetContentCount\x12\x1e.count.BatchGetContentCountReq\x1a\x1f.count.BatchGetContentCountRespB\x06Z\x04./pbb\x06proto3"
 
 var (
 	file_count_proto_rawDescOnce sync.Once
@@ -669,39 +260,26 @@ func file_count_proto_rawDescGZIP() []byte {
 	return file_count_proto_rawDescData
 }
 
-var file_count_proto_msgTypes = make([]protoimpl.MessageInfo, 12)
+var file_count_proto_msgTypes = make([]protoimpl.MessageInfo, 5)
 var file_count_proto_goTypes = []any{
-	(*CreateContentCountReq)(nil),     // 0: count.CreateContentCountReq
-	(*CreateContentCountResp)(nil),    // 1: count.CreateContentCountResp
-	(*GetContentCountReq)(nil),        // 2: count.GetContentCountReq
-	(*GetContentCountResp)(nil),       // 3: count.GetContentCountResp
-	(*IncreaseLikeCountReq)(nil),      // 4: count.IncreaseLikeCountReq
-	(*IncreaseLikeCountResp)(nil),     // 5: count.IncreaseLikeCountResp
-	(*ReduceLikeCountReq)(nil),        // 6: count.ReduceLikeCountReq
-	(*ReduceLikeCountResp)(nil),       // 7: count.ReduceLikeCountResp
-	(*IncreaseFavoriteCountReq)(nil),  // 8: count.IncreaseFavoriteCountReq
-	(*IncreaseFavoriteCountResp)(nil), // 9: count.IncreaseFavoriteCountResp
-	(*ReduceFavoriteCountReq)(nil),    // 10: count.ReduceFavoriteCountReq
-	(*ReduceFavoriteCountResp)(nil),   // 11: count.ReduceFavoriteCountResp
+	(*GetContentCountReq)(nil),       // 0: count.GetContentCountReq
+	(*GetContentCountResp)(nil),      // 1: count.GetContentCountResp
+	(*BatchGetContentCountReq)(nil),  // 2: count.BatchGetContentCountReq
+	(*BatchGetContentCountResp)(nil), // 3: count.BatchGetContentCountResp
+	nil,                              // 4: count.BatchGetContentCountResp.CountsEntry
 }
 var file_count_proto_depIdxs = []int32{
-	0,  // 0: count.CountService.CreateContentCount:input_type -> count.CreateContentCountReq
-	2,  // 1: count.CountService.GetContentCount:input_type -> count.GetContentCountReq
-	4,  // 2: count.CountService.IncreaseLikeCount:input_type -> count.IncreaseLikeCountReq
-	6,  // 3: count.CountService.ReduceLikeCount:input_type -> count.ReduceLikeCountReq
-	8,  // 4: count.CountService.IncreaseFavoriteCount:input_type -> count.IncreaseFavoriteCountReq
-	10, // 5: count.CountService.ReduceFavoriteCount:input_type -> count.ReduceFavoriteCountReq
-	1,  // 6: count.CountService.CreateContentCount:output_type -> count.CreateContentCountResp
-	3,  // 7: count.CountService.GetContentCount:output_type -> count.GetContentCountResp
-	5,  // 8: count.CountService.IncreaseLikeCount:output_type -> count.IncreaseLikeCountResp
-	7,  // 9: count.CountService.ReduceLikeCount:output_type -> count.ReduceLikeCountResp
-	9,  // 10: count.CountService.IncreaseFavoriteCount:output_type -> count.IncreaseFavoriteCountResp
-	11, // 11: count.CountService.ReduceFavoriteCount:output_type -> count.ReduceFavoriteCountResp
-	6,  // [6:12] is the sub-list for method output_type
-	0,  // [0:6] is the sub-list for method input_type
-	0,  // [0:0] is the sub-list for extension type_name
-	0,  // [0:0] is the sub-list for extension extendee
-	0,  // [0:0] is the sub-list for field type_name
+	4, // 0: count.BatchGetContentCountResp.counts:type_name -> count.BatchGetContentCountResp.CountsEntry
+	1, // 1: count.BatchGetContentCountResp.CountsEntry.value:type_name -> count.GetContentCountResp
+	0, // 2: count.CountService.GetContentCount:input_type -> count.GetContentCountReq
+	2, // 3: count.CountService.BatchGetContentCount:input_type -> count.BatchGetContentCountReq
+	1, // 4: count.CountService.GetContentCount:output_type -> count.GetContentCountResp
+	3, // 5: count.CountService.BatchGetContentCount:output_type -> count.BatchGetContentCountResp
+	4, // [4:6] is the sub-list for method output_type
+	2, // [2:4] is the sub-list for method input_type
+	2, // [2:2] is the sub-list for extension type_name
+	2, // [2:2] is the sub-list for extension extendee
+	0, // [0:2] is the sub-list for field type_name
 }
 
 func init() { file_count_proto_init() }
@@ -715,7 +293,7 @@ func file_count_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_count_proto_rawDesc), len(file_count_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   12,
+			NumMessages:   5,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
