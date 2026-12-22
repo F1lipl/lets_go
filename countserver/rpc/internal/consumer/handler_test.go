@@ -2,9 +2,8 @@ package consumer
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"io"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -12,52 +11,55 @@ import (
 	"countserver/rpc/internal/config"
 	"countserver/rpc/internal/svc"
 
+	"github.com/ThreeDotsLabs/watermill/message"
+	"github.com/ThreeDotsLabs/watermill/message/router/middleware"
 	"github.com/zeromicro/go-zero/core/stores/redis/redistest"
 )
 
 type fakeStore struct {
 	update func(context.Context) error
-	save   func() error
 }
 
 func (s fakeStore) EvalCtx(ctx context.Context, _ string, _ []string, _ ...any) (any, error) {
 	return "updated", s.update(ctx)
 }
 
-func (s fakeStore) HsetnxCtx(context.Context, string, string, string) (bool, error) {
-	return true, s.save()
-}
-
 const likeEvent = `{"event_id":"a","content_id":"42","count_type":"likes_count","delta":1}`
 
-func TestMalformedEventSavedOnce(t *testing.T) {
-	s := &svc.ServiceContext{Redis: redistest.CreateRedis(t)}
-	s.Config.KafkaConsumer.Group = "counts"
-	k := NewCountHandler(s)
-	msg := Message{Topic: "events", Partition: 2, Offset: 42, Value: []byte("bad json")}
-	for range 2 {
-		if err := k.HandleMessage(t.Context(), msg); err != nil {
-			t.Fatal(err)
-		}
-	}
-	records, err := s.Redis.Hgetall("count:failed:counts:events:2")
-	if err != nil || len(records) != 1 {
-		t.Fatalf("failed events: %v, %v", records, err)
-	}
-	var record struct{ Value []byte }
-	if err := json.Unmarshal([]byte(records["42"]), &record); err != nil || string(record.Value) != "bad json" {
-		t.Fatalf("record: %v, %v", record, err)
+func TestEventErrors(t *testing.T) {
+	for _, tc := range []struct {
+		payload string
+		want    *deadLetterError
+	}{
+		{" ", ErrEmptyPayload},
+		{"null", ErrEmptyPayload},
+		{"{", ErrInvalidJSON},
+		{`{"delta":"1"}`, ErrInvalidField},
+		{`{"delta":9223372036854775808}`, ErrInvalidField},
+		{`{"event_id":" "}`, ErrMissingEventID},
+		{`{"event_id":"a"}`, ErrMissingContentID},
+		{`{"event_id":"a","content_id":"42"}`, ErrMissingCountType},
+		{strings.Replace(likeEvent, "likes_count", "like_count", 1), ErrUnknownCountType},
+		{strings.Replace(likeEvent, `"delta":1`, `"delta":0`, 1), ErrInvalidDelta},
+	} {
+		t.Run(tc.want.code, func(t *testing.T) {
+			msg := &message.Message{Payload: []byte(tc.payload)}
+			err := (&CountHandler{}).Consumer(msg)
+			if !errors.Is(err, tc.want) || !errors.Is(err, tc.want.kind) || !shouldDeadLetter(err) || msg.Metadata.Get("count_error_code") != tc.want.code {
+				t.Fatalf("err=%v metadata=%v", err, msg.Metadata)
+			}
+		})
 	}
 }
 
 func TestCountReplayAndUnlike(t *testing.T) {
 	s := &svc.ServiceContext{Redis: redistest.CreateRedis(t)}
-	s.Config.KafkaConsumer.DedupTTL = time.Hour
+	s.Config.KafkaCfg.DedupTTL = time.Hour
 	k := NewCountHandler(s)
 	unlike := `{"event_id":"b","content_id":"42","count_type":"likes_count","delta":-1}`
 	for i, payload := range []string{likeEvent, likeEvent, unlike, likeEvent, unlike} {
-		msg := Message{Offset: int64(i), Value: []byte(payload)}
-		if err := k.HandleMessage(t.Context(), msg); err != nil {
+		msg := message.NewMessage("msg", []byte(payload))
+		if err := k.Consumer(msg); err != nil {
 			t.Fatal(err)
 		}
 		want := "0"
@@ -73,11 +75,16 @@ func TestCountReplayAndUnlike(t *testing.T) {
 	}
 }
 
-func TestInvalidCounterSavedWithoutDedupMarker(t *testing.T) {
-	for _, initial := range []string{"wrongtype", "bad", "9223372036854775807", "0"} {
+func TestCounterFailuresWithoutDedupMarker(t *testing.T) {
+	for initial, want := range map[string]*deadLetterError{
+		"wrongtype":           ErrCounterWrongType,
+		"bad":                 ErrCounterFormat,
+		"9223372036854775807": ErrCounterOverflow,
+		"0":                   ErrCounterNegative,
+	} {
 		t.Run(initial, func(t *testing.T) {
 			s := &svc.ServiceContext{Redis: redistest.CreateRedis(t)}
-			s.Config.KafkaConsumer = config.KafkaConsumerConfig{Group: "counts", DedupTTL: time.Hour}
+			s.Config.KafkaCfg = config.KafkaConsumerConfig{Group: "counts", DedupTTL: time.Hour}
 			if initial == "wrongtype" {
 				if err := s.Redis.Set("42", "string"); err != nil {
 					t.Fatal(err)
@@ -85,15 +92,13 @@ func TestInvalidCounterSavedWithoutDedupMarker(t *testing.T) {
 			} else if err := s.Redis.Hset("42", "likes_count", initial); err != nil {
 				t.Fatal(err)
 			}
-			msg := Message{Topic: "events", Value: []byte(likeEvent)}
+			msg := message.NewMessage("a", []byte(likeEvent))
 			if initial == "0" {
-				msg.Value = []byte(`{"event_id":"a","content_id":"42","count_type":"likes_count","delta":-1}`)
+				msg.Payload = []byte(`{"event_id":"a","content_id":"42","count_type":"likes_count","delta":-1}`)
 			}
-			if err := NewCountHandler(s).HandleMessage(t.Context(), msg); err != nil {
-				t.Fatal(err)
-			}
-			if saved, err := s.Redis.Hget("count:failed:counts:events:0", "0"); err != nil || saved == "" {
-				t.Fatalf("missing failure: %q, %v", saved, err)
+			err := NewCountHandler(s).Consumer(msg)
+			if !errors.Is(err, want) || !errors.Is(err, ErrInvalidCount) || !shouldDeadLetter(err) || msg.Metadata.Get("count_error_code") != want.code {
+				t.Fatalf("want %v got %v metadata=%v", want, err, msg.Metadata)
 			}
 			if seen, err := s.Redis.Exists("count:seen:{42}:a"); seen || err != nil {
 				t.Fatalf("unexpected marker: %v, %v", seen, err)
@@ -107,22 +112,53 @@ func TestInvalidCounterSavedWithoutDedupMarker(t *testing.T) {
 	}
 }
 
-func TestFailureStoreErrorReturned(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		failure := errors.New("invalid failure store")
-		saves := 0
-		h := CountHandler{store: fakeStore{save: func() error {
-			saves++
-			if saves == 1 {
-				return io.EOF
+type testPublisher struct {
+	msg   *message.Message
+	topic string
+	err   error
+}
+
+func (p *testPublisher) Publish(topic string, msgs ...*message.Message) error {
+	p.topic, p.msg = topic, msgs[0]
+	return p.err
+}
+
+func (p *testPublisher) Close() error { return nil }
+
+func TestPoisonQueue(t *testing.T) {
+	storeErr := errors.New("redis failed")
+	publishErr := errors.New("publish failed")
+	for _, tc := range []struct {
+		name, payload                 string
+		storeErr, publishErr, wantErr error
+		wantDLQ                       bool
+	}{
+		{"success", likeEvent, nil, nil, nil, false},
+		{"bad JSON", "{", nil, nil, nil, true},
+		{"publish failure", "{", nil, publishErr, publishErr, true},
+		{"Redis failure", likeEvent, storeErr, nil, storeErr, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			pub := &testPublisher{err: tc.publishErr}
+			poison, err := middleware.PoisonQueueWithFilter(pub, "dlq", shouldDeadLetter)
+			if err != nil {
+				t.Fatal(err)
 			}
-			return failure
-		}}}
-		err := h.HandleMessage(t.Context(), Message{Topic: "events", Value: []byte("bad json")})
-		if !errors.Is(err, failure) || saves != 2 {
-			t.Fatalf("saves=%d err=%v", saves, err)
-		}
-	})
+			h := CountHandler{
+				config: config.KafkaConsumerConfig{DedupTTL: time.Hour},
+				store:  fakeStore{update: func(context.Context) error { return tc.storeErr }},
+			}
+			handler := poison(func(m *message.Message) ([]*message.Message, error) { return nil, h.Consumer(m) })
+			msg := message.NewMessage("test", []byte(tc.payload))
+			_, err = handler(msg)
+			if !errors.Is(err, tc.wantErr) || (pub.msg != nil) != tc.wantDLQ {
+				t.Fatalf("err=%v published=%v", err, pub.msg != nil)
+			}
+			if tc.wantDLQ && (pub.topic != "dlq" || string(pub.msg.Payload) != tc.payload || pub.msg.Metadata.Get("count_error_code") != "invalid_json" || pub.msg.Metadata.Get(middleware.ReasonForPoisonedKey) == "") {
+				t.Fatalf("unexpected dead letter %v", pub.msg)
+			}
+		})
+	}
 }
 
 func TestUpdateRetryAndCancellation(t *testing.T) {
@@ -140,8 +176,10 @@ func TestUpdateRetryAndCancellation(t *testing.T) {
 				return context.DeadlineExceeded
 			}},
 		}
-		err := h.HandleMessage(ctx, Message{Value: []byte(likeEvent)})
-		if !errors.Is(err, context.Canceled) || calls != 2 {
+		msg := message.NewMessage("test", []byte(likeEvent))
+		msg.SetContext(ctx)
+		err := h.Consumer(msg)
+		if !errors.Is(err, context.Canceled) || shouldDeadLetter(err) || calls != 2 {
 			t.Fatalf("calls=%d err=%v", calls, err)
 		}
 	})

@@ -16,6 +16,7 @@ KafkaConsumer:
     - "127.0.0.1:9092"
 
   Topic: content_count_event
+  DeadLetterTopic: content_count_dlq
   Group: countserver
 
   MinBytes: 1

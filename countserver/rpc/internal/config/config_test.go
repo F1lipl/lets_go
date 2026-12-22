@@ -16,10 +16,10 @@ func TestEnvironmentOverrides(t *testing.T) {
 		t.Fatal(err)
 	}
 	host, redisType := c.StorageRedis.Host, c.StorageRedis.Type
-	brokers, topic, group := slices.Clone(c.KafkaConsumer.Brokers), c.KafkaConsumer.Topic, c.KafkaConsumer.Group
+	brokers, topic, group := slices.Clone(c.KafkaCfg.Brokers), c.KafkaCfg.Topic, c.KafkaCfg.Group
 	c.ApplyEnvironment()
 	if c.StorageRedis.Host != host || c.StorageRedis.Type != redisType ||
-		!slices.Equal(c.KafkaConsumer.Brokers, brokers) || c.KafkaConsumer.Topic != topic || c.KafkaConsumer.Group != group {
+		!slices.Equal(c.KafkaCfg.Brokers, brokers) || c.KafkaCfg.Topic != topic || c.KafkaCfg.Group != group {
 		t.Fatal("empty environment changed YAML settings")
 	}
 
@@ -29,7 +29,7 @@ func TestEnvironmentOverrides(t *testing.T) {
 	t.Setenv("KAFKA_TOPIC", "counts-test")
 	t.Setenv("KAFKA_GROUP", "counts-test-group")
 	c.ApplyEnvironment()
-	consumer := c.KafkaConsumer
+	consumer := c.KafkaCfg
 	if c.StorageRedis.Host != "redis:6380" || c.StorageRedis.Type != "cluster" ||
 		!slices.Equal(consumer.Brokers, []string{"kafka-a:9092", "kafka-b:9092"}) ||
 		consumer.Topic != "counts-test" || consumer.Group != "counts-test-group" {

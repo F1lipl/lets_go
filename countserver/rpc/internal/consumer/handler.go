@@ -1,24 +1,23 @@
 package consumer
 
 import (
+	"bytes"
 	"context"
-	"countserver/rpc/internal/config"
-	"countserver/rpc/internal/svc"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
 	"time"
 
+	"countserver/rpc/internal/config"
+	"countserver/rpc/internal/svc"
+
 	"github.com/ThreeDotsLabs/watermill/message"
 )
 
 type eventStore interface {
 	EvalCtx(context.Context, string, []string, ...any) (any, error)
-	HsetnxCtx(context.Context, string, string, string) (bool, error)
 }
-
-// Message carries the payload and its source position for failed-event storage.
 
 type CountHandler struct {
 	config config.KafkaConsumerConfig
@@ -26,34 +25,58 @@ type CountHandler struct {
 }
 
 func NewCountHandler(s *svc.ServiceContext) *CountHandler {
-	return &CountHandler{config: s.Config.KafkaConsumer, store: s.Redis}
+	return &CountHandler{config: s.Config.KafkaCfg, store: s.Redis}
 }
 
 func (h *CountHandler) Consumer(msg *message.Message) error {
-	if msg.Metadata == nil {
-		return nil
-	}
-	if msg.Context().Err() != nil {
-		return msg.Context().Err()
-	}
-	var event CountEvent
-	err := json.Unmarshal(msg.Payload, &event)
-	if err != nil {
+	ctx := msg.Context()
+	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if strings.TrimSpace(event.EventID) == "" || strings.TrimSpace(event.ContentID) == "" || event.Delta == 0 {
-		return errors.New("invalid event")
+
+	event, err := decodeEvent(msg.Payload)
+	if err == nil {
+		err = h.handleMessage(event, ctx)
+	}
+	var failure *deadLetterError
+	if errors.As(err, &failure) {
+		if msg.Metadata == nil {
+			msg.Metadata = make(message.Metadata)
+		}
+		msg.Metadata.Set("count_error_code", failure.code)
+	}
+	return err
+}
+
+func decodeEvent(payload []byte) (CountEvent, error) {
+	var event CountEvent
+	data := bytes.TrimSpace(payload)
+	if len(data) == 0 || bytes.Equal(data, []byte("null")) {
+		return event, ErrEmptyPayload
+	}
+	if err := json.Unmarshal(payload, &event); err != nil {
+		var fieldErr *json.UnmarshalTypeError
+		if errors.As(err, &fieldErr) {
+			return event, fmt.Errorf("%w: %w", ErrInvalidField, err)
+		}
+		return event, fmt.Errorf("%w: %w", ErrInvalidJSON, err)
+	}
+	switch {
+	case strings.TrimSpace(event.EventID) == "":
+		return event, ErrMissingEventID
+	case strings.TrimSpace(event.ContentID) == "":
+		return event, ErrMissingContentID
+	case strings.TrimSpace(event.CountType) == "":
+		return event, ErrMissingCountType
+	case event.Delta == 0:
+		return event, ErrInvalidDelta
 	}
 	switch event.CountType {
 	case "likes_count", "comment_count", "favorite_count", "share_count":
+		return event, nil
 	default:
-		return errors.New("invalid event type")
+		return event, fmt.Errorf("%w: %.64q", ErrUnknownCountType, event.CountType)
 	}
-	err = h.handleMessage(event, msg.Context())
-	if err != nil {
-		return err
-	}
-	return nil
 }
 
 func (h *CountHandler) handleMessage(event CountEvent, ctx context.Context) error {
@@ -61,6 +84,9 @@ func (h *CountHandler) handleMessage(event CountEvent, ctx context.Context) erro
 	updateKeys := event.ContentID
 
 	ttl := int64(h.config.DedupTTL / time.Second)
+	if ttl < 1 {
+		return errors.New("KafkaCfg.DedupTTL must be at least one second")
+	}
 	var result any
 	err := retryStore(ctx, "update", func() error {
 		var err error
@@ -68,18 +94,22 @@ func (h *CountHandler) handleMessage(event CountEvent, ctx context.Context) erro
 		return err
 	})
 	if err != nil {
-		return err
+		return fmt.Errorf("update %s in Redis: %w", event.CountType, err)
 	}
 	switch result {
 	case "updated", "duplicate":
 		return nil
-	case "invalid counter", "counter overflow", "negative counter":
-		//return h.saveFailed(ctx, msg, fmt.Errorf("%s: %v", event.CountType, result))
+	case "wrong type":
+		return ErrCounterWrongType
+	case "invalid counter":
+		return ErrCounterFormat
+	case "counter overflow":
+		return ErrCounterOverflow
+	case "negative counter":
+		return ErrCounterNegative
 	default:
 		return fmt.Errorf("unexpected count result: %v", result)
 	}
-	return nil
-
 }
 
 // KEYS: content hash, event marker. ARGV: content ID, field, signed delta, TTL in seconds.
@@ -94,7 +124,7 @@ end
 
 local old = redis.pcall('HGET', countKey, field)
 if type(old) == 'table' and old.err then
-    if string.find(old.err, 'WRONGTYPE') then return 'invalid counter' end
+    if string.find(old.err, 'WRONGTYPE') then return 'wrong type' end
     return old
 end
 old = old or '0'

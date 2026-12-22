@@ -13,9 +13,10 @@ import (
 )
 
 type KafkaConsumerConfig struct {
-	Brokers []string
-	Topic   string
-	Group   string
+	Brokers         []string
+	Topic           string
+	DeadLetterTopic string
+	Group           string
 
 	MinBytes int32
 	MaxBytes int32
@@ -44,8 +45,8 @@ func (c KafkaConsumerConfig) SubscriberConfig() kafka.SubscriberConfig {
 
 type Config struct {
 	zrpc.RpcServerConf
-	StorageRedis  *redis.RedisConf
-	KafkaConsumer KafkaConsumerConfig
+	StorageRedis *redis.RedisConf
+	KafkaCfg     KafkaConsumerConfig `json:"KafkaConsumer"`
 }
 
 // ApplyEnvironment overrides the Redis and Kafka settings loaded from YAML.
@@ -59,12 +60,12 @@ func (c *Config) ApplyEnvironment() {
 	if brokers := strings.FieldsFunc(os.Getenv("KAFKA_BROKERS"), func(r rune) bool {
 		return r == ',' || unicode.IsSpace(r)
 	}); len(brokers) > 0 {
-		c.KafkaConsumer.Brokers = brokers
+		c.KafkaCfg.Brokers = brokers
 	}
 	if topic := os.Getenv("KAFKA_TOPIC"); topic != "" {
-		c.KafkaConsumer.Topic = topic
+		c.KafkaCfg.Topic = topic
 	}
 	if group := os.Getenv("KAFKA_GROUP"); group != "" {
-		c.KafkaConsumer.Group = group
+		c.KafkaCfg.Group = group
 	}
 }
