@@ -6,29 +6,39 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/segmentio/kafka-go"
+	"github.com/IBM/sarama"
+	"github.com/ThreeDotsLabs/watermill-kafka/v3/pkg/kafka"
 	"github.com/zeromicro/go-zero/core/stores/redis"
 	"github.com/zeromicro/go-zero/zrpc"
 )
 
 type KafkaConsumerConfig struct {
-	Brokers  []string
-	Topic    string
-	Group    string
-	MinBytes int
-	MaxBytes int
-	DedupTTL time.Duration `json:",default=192h"`
+	Brokers []string
+	Topic   string
+	Group   string
+
+	MinBytes int32
+	MaxBytes int32
+
+	NackResendSleep     time.Duration `json:",default=1s"`
+	ReconnectRetrySleep time.Duration `json:",default=3s"`
+
+	CloseTimeout time.Duration `json:",default=10s"`
+	DedupTTL     time.Duration `json:",default=30m"`
 }
 
-func (c KafkaConsumerConfig) ReaderConfig() kafka.ReaderConfig {
-	return kafka.ReaderConfig{
-		Brokers:        c.Brokers,
-		Topic:          c.Topic,
-		GroupID:        c.Group,
-		MinBytes:       c.MinBytes,
-		MaxBytes:       c.MaxBytes,
-		StartOffset:    kafka.FirstOffset,
-		CommitInterval: 0,
+func (c KafkaConsumerConfig) SubscriberConfig() kafka.SubscriberConfig {
+	cfg := kafka.DefaultSaramaSubscriberConfig()
+	cfg.Consumer.Offsets.Initial = sarama.OffsetOldest
+	cfg.Consumer.Fetch.Min = c.MinBytes
+	cfg.Consumer.Fetch.MaxBytes = c.MaxBytes
+	return kafka.SubscriberConfig{
+		Brokers:               c.Brokers,
+		ConsumerGroup:         c.Group,
+		Unmarshaler:           kafka.DefaultMarshaler{},
+		OverwriteSaramaConfig: cfg,
+		NackResendSleep:       c.NackResendSleep,
+		ReconnectRetrySleep:   c.ReconnectRetrySleep,
 	}
 }
 

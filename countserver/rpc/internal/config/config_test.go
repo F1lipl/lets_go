@@ -29,13 +29,10 @@ func TestEnvironmentOverrides(t *testing.T) {
 	t.Setenv("KAFKA_TOPIC", "counts-test")
 	t.Setenv("KAFKA_GROUP", "counts-test-group")
 	c.ApplyEnvironment()
-	reader := c.KafkaConsumer.ReaderConfig()
-	if err := reader.Validate(); err != nil {
-		t.Fatal(err)
-	}
+	consumer := c.KafkaConsumer
 	if c.StorageRedis.Host != "redis:6380" || c.StorageRedis.Type != "cluster" ||
-		!slices.Equal(reader.Brokers, []string{"kafka-a:9092", "kafka-b:9092"}) ||
-		reader.Topic != "counts-test" || reader.GroupID != "counts-test-group" {
+		!slices.Equal(consumer.Brokers, []string{"kafka-a:9092", "kafka-b:9092"}) ||
+		consumer.Topic != "counts-test" || consumer.Group != "counts-test-group" {
 		t.Fatal("environment overrides were not applied")
 	}
 }

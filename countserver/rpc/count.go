@@ -8,16 +8,13 @@ import (
 	"os/signal"
 	"runtime"
 	"syscall"
-	"time"
 
 	"countserver/rpc/internal/config"
-	"countserver/rpc/internal/consumer"
 	"countserver/rpc/internal/server"
 	"countserver/rpc/internal/svc"
 	"countserver/rpc/pb"
 
 	"github.com/zeromicro/go-zero/core/conf"
-	"github.com/zeromicro/go-zero/core/logx"
 	"github.com/zeromicro/go-zero/core/proc"
 	"github.com/zeromicro/go-zero/core/service"
 	"github.com/zeromicro/go-zero/zrpc"
@@ -50,16 +47,6 @@ func main() {
 		}
 	})
 	defer s.Stop()
-
-	countConsumer := consumer.NewKafkaConsumer(svcCtx)
-	logx.Must(countConsumer.Start(runCtx))
-	defer func() {
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
-		defer cancel()
-		if err := countConsumer.Stop(shutdownCtx); err != nil {
-			logx.Errorf("stop Kafka consumer: %v", err)
-		}
-	}()
 
 	fmt.Printf("Starting rpc server at %s...\n", c.ListenOn)
 	s.Start()
