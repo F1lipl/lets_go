@@ -4,7 +4,9 @@ import (
 	"context"
 	"strconv"
 	"strings"
+	"time"
 
+	"countserver/rpc/internal/retry"
 	"countserver/rpc/internal/svc"
 	"countserver/rpc/pb"
 
@@ -27,26 +29,49 @@ func NewGetContentCountLogic(ctx context.Context, svcCtx *svc.ServiceContext) *G
 	}
 }
 
+func parseContentCount(fields map[string]string) (*pb.GetContentCountResp, error) {
+	resp := &pb.GetContentCountResp{}
+
+	for field, dst := range map[string]*uint64{
+		"likes_count":    &resp.LikesCount,
+		"comment_count":  &resp.CommentCount,
+		"favorite_count": &resp.FavoriteCount,
+		"share_count":    &resp.ShareCount,
+	} {
+		if raw, ok := fields[field]; ok {
+			value, err := strconv.ParseUint(raw, 10, 64)
+			if err != nil {
+				return nil, err
+			}
+
+			*dst = value
+		}
+	}
+
+	return resp, nil
+}
 func (l *GetContentCountLogic) GetContentCount(in *pb.GetContentCountReq) (*pb.GetContentCountResp, error) {
 	contentID := in.GetContentId()
 	if strings.TrimSpace(contentID) == "" {
 		return nil, status.Error(codes.InvalidArgument, "content_id 不能为空")
 	}
-	fields := []string{"likes_count", "comment_count", "favorite_count", "share_count"}
-	values, err := l.svcCtx.Redis.HmgetCtx(l.ctx, contentID, fields...)
+	fields, err := retry.Do(l.ctx, retry.Policy{
+		Retryable:       retry.IsTransientRedis,
+		MaxAttempts:     2,
+		InitialInterval: 75 * time.Millisecond,
+	}, func() (map[string]string, error) {
+		return l.svcCtx.Redis.HgetallCtx(l.ctx, contentID)
+	})
 	if err != nil {
-		return nil, err
-	}
-	var resp pb.GetContentCountResp
-	destinations := []*uint64{&resp.LikesCount, &resp.CommentCount, &resp.FavoriteCount, &resp.ShareCount}
-	for i, dst := range destinations {
-		if raw := values[i]; raw != "" {
-			*dst, err = strconv.ParseUint(raw, 10, 64)
-			if err != nil {
-				l.Errorf("invalid %s for content %q: %v", fields[i], contentID, err)
-				return nil, status.Error(codes.Internal, "内容计数格式错误")
-			}
+		if l.ctx.Err() != nil {
+			return nil, status.FromContextError(l.ctx.Err()).Err()
 		}
+		l.Errorf("read counts for content %q: %v", contentID, err)
+		if retry.IsTransientRedis(err) {
+			return nil, status.Error(codes.Unavailable, "计数服务暂时不可用")
+		}
+		return nil, status.Error(codes.Internal, "读取内容计数失败")
 	}
-	return &resp, nil
+
+	return parseContentCount(fields)
 }

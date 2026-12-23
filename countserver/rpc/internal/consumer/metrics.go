@@ -1,6 +1,16 @@
 package consumer
 
-import "github.com/zeromicro/go-zero/core/metric"
+import (
+	"time"
+
+	"github.com/zeromicro/go-zero/core/logx"
+	"github.com/zeromicro/go-zero/core/metric"
+)
+
+func recordUpdateRetry(err error, delay time.Duration) {
+	retries.Inc("update")
+	logx.Errorf("Redis update failed, retrying in %s: %v", delay, err)
+}
 
 var (
 	retries = metric.NewCounterVec(&metric.CounterVecOpts{

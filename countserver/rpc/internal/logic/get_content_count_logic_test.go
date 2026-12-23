@@ -1,6 +1,7 @@
 package logic
 
 import (
+	"context"
 	"testing"
 
 	"countserver/rpc/internal/svc"
@@ -29,5 +30,34 @@ func TestGetContentCount(t *testing.T) {
 	_, err = query.GetContentCount(&pb.GetContentCountReq{})
 	if status.Code(err) != codes.InvalidArgument {
 		t.Fatalf("empty content_id: got %v", err)
+	}
+}
+
+func TestGetContentCountPartialHash(t *testing.T) {
+	store := redistest.CreateRedis(t)
+	query := NewGetContentCountLogic(t.Context(), &svc.ServiceContext{Redis: store})
+	req := &pb.GetContentCountReq{ContentId: "article-1"}
+	if err := store.Hset(req.ContentId, "likes_count", "5"); err != nil {
+		t.Fatal(err)
+	}
+	counts, err := query.GetContentCount(req)
+	if err != nil || counts.GetLikesCount() != 5 || counts.GetShareCount() != 0 {
+		t.Fatalf("response=%v err=%v", counts, err)
+	}
+	if err := store.Hset(req.ContentId, "likes_count", "-1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := query.GetContentCount(req); status.Code(err) != codes.Internal {
+		t.Fatalf("invalid count: got %v", err)
+	}
+}
+
+func TestGetContentCountCanceled(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	query := NewGetContentCountLogic(ctx, &svc.ServiceContext{})
+	_, err := query.GetContentCount(&pb.GetContentCountReq{ContentId: "article-1"})
+	if status.Code(err) != codes.Canceled {
+		t.Fatalf("canceled query: got %v", err)
 	}
 }

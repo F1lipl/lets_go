@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"countserver/rpc/internal/config"
+	"countserver/rpc/internal/retry"
 	"countserver/rpc/internal/svc"
 
 	"github.com/ThreeDotsLabs/watermill/message"
@@ -38,8 +39,7 @@ func (h *CountHandler) Consumer(msg *message.Message) error {
 	if err == nil {
 		err = h.handleMessage(event, ctx)
 	}
-	var failure *deadLetterError
-	if errors.As(err, &failure) {
+	if failure, ok := errors.AsType[*deadLetterError](err); ok {
 		if msg.Metadata == nil {
 			msg.Metadata = make(message.Metadata)
 		}
@@ -87,11 +87,11 @@ func (h *CountHandler) handleMessage(event CountEvent, ctx context.Context) erro
 	if ttl < 1 {
 		return errors.New("KafkaCfg.DedupTTL must be at least one second")
 	}
-	var result any
-	err := retryStore(ctx, "update", func() error {
-		var err error
-		result, err = h.store.EvalCtx(ctx, updateCount, uniqueKeys, updateKeys, event.CountType, event.Delta, ttl)
-		return err
+	result, err := retry.Do(ctx, retry.Policy{
+		Retryable: retry.IsTransientRedis,
+		Notify:    recordUpdateRetry,
+	}, func() (any, error) {
+		return h.store.EvalCtx(ctx, updateCount, uniqueKeys, updateKeys, event.CountType, event.Delta, ttl)
 	})
 	if err != nil {
 		return fmt.Errorf("update %s in Redis: %w", event.CountType, err)
