@@ -3,6 +3,7 @@ package logic
 import (
 	"context"
 	"countserver/rpc/internal/retry"
+	"strings"
 	"time"
 
 	"countserver/rpc/internal/svc"
@@ -31,6 +32,23 @@ func NewBatchGetContentCountLogic(ctx context.Context, svcCtx *svc.ServiceContex
 
 func (l *BatchGetContentCountLogic) BatchGetContentCount(in *pb.BatchGetContentCountReq) (*pb.BatchGetContentCountResp, error) {
 	contentIds := in.ContentIds
+	contentIDs := in.GetContentIds()
+
+	if len(contentIDs) == 0 || len(contentIDs) > 100 {
+		return nil, status.Error(
+			codes.InvalidArgument,
+			"查询数量必须在1到100之间",
+		)
+	}
+
+	for _, id := range contentIDs {
+		if strings.TrimSpace(id) == "" {
+			return nil, status.Error(
+				codes.InvalidArgument,
+				"content_id 不能为空",
+			)
+		}
+	}
 	cmds, err := retry.Do(l.ctx, retry.Policy{
 		Retryable:       retry.IsTransientRedis,
 		MaxAttempts:     3,

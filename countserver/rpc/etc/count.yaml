@@ -1,5 +1,14 @@
 Name: count.rpc
 ListenOn: 0.0.0.0:8080
+
+DevServer:
+  Enabled: true
+  Host: 127.0.0.1
+  Port: 6060
+  MetricsPath: /metrics
+  EnableMetrics: true
+  EnablePprof: false
+
 Etcd:
   Hosts:
   - 127.0.0.1:2379

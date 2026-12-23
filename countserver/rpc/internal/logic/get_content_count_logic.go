@@ -73,5 +73,11 @@ func (l *GetContentCountLogic) GetContentCount(in *pb.GetContentCountReq) (*pb.G
 		return nil, status.Error(codes.Internal, "读取内容计数失败")
 	}
 
-	return parseContentCount(fields)
+	resp, err := parseContentCount(fields)
+	if err != nil {
+		l.Errorf("解析计数失败: %v", err)
+		return nil, status.Error(codes.Internal, "计数格式错误")
+	}
+
+	return resp, nil
 }

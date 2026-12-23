@@ -97,16 +97,26 @@ func (h *CountHandler) handleMessage(event CountEvent, ctx context.Context) erro
 		return fmt.Errorf("update %s in Redis: %w", event.CountType, err)
 	}
 	switch result {
-	case "updated", "duplicate":
+	case "updated":
+		consumedEvents.Inc(event.CountType)
 		return nil
+
+	case "duplicate":
+		duplicateEvents.Inc(event.CountType)
+		return nil
+
 	case "wrong type":
 		return ErrCounterWrongType
+
 	case "invalid counter":
 		return ErrCounterFormat
+
 	case "counter overflow":
 		return ErrCounterOverflow
+
 	case "negative counter":
 		return ErrCounterNegative
+
 	default:
 		return fmt.Errorf("unexpected count result: %v", result)
 	}
