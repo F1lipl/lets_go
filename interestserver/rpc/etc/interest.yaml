@@ -1,0 +1,23 @@
+Name: interest.rpc
+Mode: dev
+ListenOn: 127.0.0.1:8081
+
+DevServer:
+  Enabled: true
+  Host: 127.0.0.1
+  Port: 6061
+  MetricsPath: /metrics
+  EnableMetrics: true
+  EnablePprof: false
+
+# Optional local service discovery
+# Etcd:
+#   Hosts:
+#     - 127.0.0.1:2379
+#   Key: interest.rpc
+
+
+Redis:
+  Host: 127.0.0.1:6379
+  Type: node
+  Pass: "123456"

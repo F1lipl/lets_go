@@ -1,0 +1,98 @@
+syntax = "proto3";
+
+package interest;
+option go_package = "./pb";
+
+message PingReq {}
+message PingResp {
+  string message = 1;
+}
+
+
+//增删改查 点赞 收藏
+message InteractionReq {
+  uint64 user_id = 1;
+  string content_id = 2;
+}
+
+message InteractionResp {
+  bool success = 1;
+  bool changed = 2;
+}
+
+//查询帖子和用户的状态
+message GetInteractionStatusReq {
+  uint64 user_id = 1;
+  string content_id = 2;
+}
+
+message InteractionStatus {
+  bool is_liked = 1;
+  bool is_favorited = 2;
+}
+
+//批量查询帖子的状态
+message BatchGetInteractionStatusReq {
+  uint64 user_id = 1;
+  repeated string content_ids = 2;
+}
+
+message BatchGetInteractionStatusResp {
+  map<string, InteractionStatus> statuses = 1;
+}
+
+
+//批量查询帖子->避免身份页->带上用户的id
+
+message GetInteractionListReq {
+  uint64 user_id = 1;
+  uint64 cursor = 2;
+  uint32 page_size = 3;
+}
+
+message InteractionItem {
+  string content_id = 1;
+  int64 created_at = 2;
+}
+
+message GetInteractionListResp {
+  repeated InteractionItem items = 1;
+  uint64 next_cursor = 2;
+  bool has_more = 3;
+}
+
+service InterestService {
+
+  // 点赞
+  rpc LikeContent(InteractionReq)
+      returns (InteractionResp);
+
+  // 取消点赞
+  rpc UnlikeContent(InteractionReq)
+      returns (InteractionResp);
+
+  // 收藏
+  rpc FavoriteContent(InteractionReq)
+      returns (InteractionResp);
+
+  // 取消收藏
+  rpc UnfavoriteContent(InteractionReq)
+      returns (InteractionResp);
+
+  // 查询交互状态
+  rpc GetInteractionStatus(GetInteractionStatusReq)
+      returns (InteractionStatus);
+
+  // 批量查询交互状态
+  rpc BatchGetInteractionStatus(BatchGetInteractionStatusReq)
+      returns (BatchGetInteractionStatusResp);
+
+  // 查询点赞列表
+  rpc GetLikedContentList(GetInteractionListReq)
+      returns (GetInteractionListResp);
+
+  // 查询收藏列表
+  rpc GetFavoriteContentList(GetInteractionListReq)
+      returns (GetInteractionListResp);
+}
++
