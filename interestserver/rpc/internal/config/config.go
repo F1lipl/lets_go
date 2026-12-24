@@ -7,5 +7,6 @@ import (
 
 type Config struct {
 	zrpc.RpcServerConf
-	Redis      redis.RedisConf
+	InterestRedis redis.RedisConf
+	DataSource    string
 }

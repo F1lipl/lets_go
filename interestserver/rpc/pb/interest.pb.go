@@ -101,10 +101,10 @@ func (x *PingResp) GetMessage() string {
 	return ""
 }
 
-// 增删改查 点赞 收藏
+// 点赞和收藏使用用户、帖子的 UUID 字符串。
 type InteractionReq struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	UserId        uint64                 `protobuf:"varint,1,opt,name=user_id,json=userId,proto3" json:"user_id,omitempty"`
+	UserId        string                 `protobuf:"bytes,1,opt,name=user_id,json=userId,proto3" json:"user_id,omitempty"`
 	ContentId     string                 `protobuf:"bytes,2,opt,name=content_id,json=contentId,proto3" json:"content_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -140,11 +140,11 @@ func (*InteractionReq) Descriptor() ([]byte, []int) {
 	return file_interest_proto_rawDescGZIP(), []int{2}
 }
 
-func (x *InteractionReq) GetUserId() uint64 {
+func (x *InteractionReq) GetUserId() string {
 	if x != nil {
 		return x.UserId
 	}
-	return 0
+	return ""
 }
 
 func (x *InteractionReq) GetContentId() string {
@@ -209,7 +209,7 @@ func (x *InteractionResp) GetChanged() bool {
 // 查询帖子和用户的状态
 type GetInteractionStatusReq struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	UserId        uint64                 `protobuf:"varint,1,opt,name=user_id,json=userId,proto3" json:"user_id,omitempty"`
+	UserId        string                 `protobuf:"bytes,1,opt,name=user_id,json=userId,proto3" json:"user_id,omitempty"`
 	ContentId     string                 `protobuf:"bytes,2,opt,name=content_id,json=contentId,proto3" json:"content_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -245,11 +245,11 @@ func (*GetInteractionStatusReq) Descriptor() ([]byte, []int) {
 	return file_interest_proto_rawDescGZIP(), []int{4}
 }
 
-func (x *GetInteractionStatusReq) GetUserId() uint64 {
+func (x *GetInteractionStatusReq) GetUserId() string {
 	if x != nil {
 		return x.UserId
 	}
-	return 0
+	return ""
 }
 
 func (x *GetInteractionStatusReq) GetContentId() string {
@@ -314,7 +314,7 @@ func (x *InteractionStatus) GetIsFavorited() bool {
 // 批量查询帖子的状态
 type BatchGetInteractionStatusReq struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	UserId        uint64                 `protobuf:"varint,1,opt,name=user_id,json=userId,proto3" json:"user_id,omitempty"`
+	UserId        string                 `protobuf:"bytes,1,opt,name=user_id,json=userId,proto3" json:"user_id,omitempty"`
 	ContentIds    []string               `protobuf:"bytes,2,rep,name=content_ids,json=contentIds,proto3" json:"content_ids,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -350,11 +350,11 @@ func (*BatchGetInteractionStatusReq) Descriptor() ([]byte, []int) {
 	return file_interest_proto_rawDescGZIP(), []int{6}
 }
 
-func (x *BatchGetInteractionStatusReq) GetUserId() uint64 {
+func (x *BatchGetInteractionStatusReq) GetUserId() string {
 	if x != nil {
 		return x.UserId
 	}
-	return 0
+	return ""
 }
 
 func (x *BatchGetInteractionStatusReq) GetContentIds() []string {
@@ -408,9 +408,10 @@ func (x *BatchGetInteractionStatusResp) GetStatuses() map[string]*InteractionSta
 	return nil
 }
 
+// 分页查询用户的点赞或收藏列表。
 type GetInteractionListReq struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	UserId        uint64                 `protobuf:"varint,1,opt,name=user_id,json=userId,proto3" json:"user_id,omitempty"`
+	UserId        string                 `protobuf:"bytes,1,opt,name=user_id,json=userId,proto3" json:"user_id,omitempty"`
 	Cursor        uint64                 `protobuf:"varint,2,opt,name=cursor,proto3" json:"cursor,omitempty"`
 	PageSize      uint32                 `protobuf:"varint,3,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -447,11 +448,11 @@ func (*GetInteractionListReq) Descriptor() ([]byte, []int) {
 	return file_interest_proto_rawDescGZIP(), []int{8}
 }
 
-func (x *GetInteractionListReq) GetUserId() uint64 {
+func (x *GetInteractionListReq) GetUserId() string {
 	if x != nil {
 		return x.UserId
 	}
-	return 0
+	return ""
 }
 
 func (x *GetInteractionListReq) GetCursor() uint64 {
@@ -589,21 +590,21 @@ const file_interest_proto_rawDesc = "" +
 	"\bPingResp\x12\x18\n" +
 	"\amessage\x18\x01 \x01(\tR\amessage\"H\n" +
 	"\x0eInteractionReq\x12\x17\n" +
-	"\auser_id\x18\x01 \x01(\x04R\x06userId\x12\x1d\n" +
+	"\auser_id\x18\x01 \x01(\tR\x06userId\x12\x1d\n" +
 	"\n" +
 	"content_id\x18\x02 \x01(\tR\tcontentId\"E\n" +
 	"\x0fInteractionResp\x12\x18\n" +
 	"\asuccess\x18\x01 \x01(\bR\asuccess\x12\x18\n" +
 	"\achanged\x18\x02 \x01(\bR\achanged\"Q\n" +
 	"\x17GetInteractionStatusReq\x12\x17\n" +
-	"\auser_id\x18\x01 \x01(\x04R\x06userId\x12\x1d\n" +
+	"\auser_id\x18\x01 \x01(\tR\x06userId\x12\x1d\n" +
 	"\n" +
 	"content_id\x18\x02 \x01(\tR\tcontentId\"Q\n" +
 	"\x11InteractionStatus\x12\x19\n" +
 	"\bis_liked\x18\x01 \x01(\bR\aisLiked\x12!\n" +
 	"\fis_favorited\x18\x02 \x01(\bR\visFavorited\"X\n" +
 	"\x1cBatchGetInteractionStatusReq\x12\x17\n" +
-	"\auser_id\x18\x01 \x01(\x04R\x06userId\x12\x1f\n" +
+	"\auser_id\x18\x01 \x01(\tR\x06userId\x12\x1f\n" +
 	"\vcontent_ids\x18\x02 \x03(\tR\n" +
 	"contentIds\"\xcc\x01\n" +
 	"\x1dBatchGetInteractionStatusResp\x12Q\n" +
@@ -612,7 +613,7 @@ const file_interest_proto_rawDesc = "" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x121\n" +
 	"\x05value\x18\x02 \x01(\v2\x1b.interest.InteractionStatusR\x05value:\x028\x01\"e\n" +
 	"\x15GetInteractionListReq\x12\x17\n" +
-	"\auser_id\x18\x01 \x01(\x04R\x06userId\x12\x16\n" +
+	"\auser_id\x18\x01 \x01(\tR\x06userId\x12\x16\n" +
 	"\x06cursor\x18\x02 \x01(\x04R\x06cursor\x12\x1b\n" +
 	"\tpage_size\x18\x03 \x01(\rR\bpageSize\"O\n" +
 	"\x0fInteractionItem\x12\x1d\n" +

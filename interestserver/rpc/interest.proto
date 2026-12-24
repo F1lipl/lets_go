@@ -9,9 +9,9 @@ message PingResp {
 }
 
 
-//增删改查 点赞 收藏
+// 点赞和收藏使用用户、帖子的 UUID 字符串。
 message InteractionReq {
-  uint64 user_id = 1;
+  string user_id = 1;
   string content_id = 2;
 }
 
@@ -22,7 +22,7 @@ message InteractionResp {
 
 //查询帖子和用户的状态
 message GetInteractionStatusReq {
-  uint64 user_id = 1;
+  string user_id = 1;
   string content_id = 2;
 }
 
@@ -33,7 +33,7 @@ message InteractionStatus {
 
 //批量查询帖子的状态
 message BatchGetInteractionStatusReq {
-  uint64 user_id = 1;
+  string user_id = 1;
   repeated string content_ids = 2;
 }
 
@@ -42,10 +42,9 @@ message BatchGetInteractionStatusResp {
 }
 
 
-//批量查询帖子->避免身份页->带上用户的id
-
+// 分页查询用户的点赞或收藏列表。
 message GetInteractionListReq {
-  uint64 user_id = 1;
+  string user_id = 1;
   uint64 cursor = 2;
   uint32 page_size = 3;
 }
@@ -95,4 +94,3 @@ service InterestService {
   rpc GetFavoriteContentList(GetInteractionListReq)
       returns (GetInteractionListResp);
 }
-+
