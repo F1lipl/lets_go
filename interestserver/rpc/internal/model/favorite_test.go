@@ -11,7 +11,8 @@ import (
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
 )
 
-func TestFavoriteMySQL(t *testing.T) {
+func newInteractionTestDB(t *testing.T) *sql.DB {
+	t.Helper()
 	dsn := os.Getenv("INTEREST_MODEL_TEST_DSN")
 	if dsn == "" {
 		t.Skip("set INTEREST_MODEL_TEST_DSN to run against MySQL")
@@ -20,21 +21,28 @@ func TestFavoriteMySQL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	t.Cleanup(func() { db.Close() })
 	// 让所有事务使用同一连接上的临时表。
 	db.SetMaxOpenConns(1)
-	exec := func(query string, args ...any) {
-		t.Helper()
-		if _, err := db.Exec(query, args...); err != nil {
-			t.Fatal(err)
-		}
-	}
 	for _, table := range []string{"user_content_interaction", "count_outbox"} {
 		var name, ddl string
 		if err := db.QueryRow("SHOW CREATE TABLE "+table).Scan(&name, &ddl); err != nil {
 			t.Fatal(err)
 		}
-		exec(strings.Replace(ddl, "CREATE TABLE", "CREATE TEMPORARY TABLE", 1))
+		if _, err := db.Exec(strings.Replace(ddl, "CREATE TABLE", "CREATE TEMPORARY TABLE", 1)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return db
+}
+
+func TestFavoriteMySQL(t *testing.T) {
+	db := newInteractionTestDB(t)
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := db.Exec(query, args...); err != nil {
+			t.Fatal(err)
+		}
 	}
 	m := NewUserContentInteractionModel(sqlx.NewSqlConnFromDB(db))
 	user, post := uuid.New(), uuid.New()
@@ -64,7 +72,7 @@ func TestFavoriteMySQL(t *testing.T) {
 		t.Fatal("favorite timestamp not refreshed")
 	}
 	var total, distinctIDs, valid int
-	err = db.QueryRow(`SELECT COUNT(*), COUNT(DISTINCT payload->>'$.event_id'),
+	err := db.QueryRow(`SELECT COUNT(*), COUNT(DISTINCT payload->>'$.event_id'),
 		SUM(payload->>'$.content_id' = ? AND payload->>'$.count_type' = 'favorite_count'
 		    AND payload->'$.delta' = 1 AND published_at IS NULL) FROM count_outbox`,
 		post.String()).Scan(&total, &distinctIDs, &valid)
@@ -75,6 +83,13 @@ func TestFavoriteMySQL(t *testing.T) {
 	// 模拟事件写入失败，确认收藏也回滚。
 	exec("DROP TEMPORARY TABLE count_outbox")
 	exec("CREATE TEMPORARY TABLE count_outbox (id INT)")
+	if changed, err := m.CancelFavored(t.Context(), user.String(), post.String()); err == nil || changed {
+		t.Fatalf("expected cancellation rollback, changed=%v err=%v", changed, err)
+	}
+	favorite(false, 3)
+	if changed, err := m.Like(t.Context(), user.String(), uuid.NewString()); err == nil || changed {
+		t.Fatalf("expected like rollback, changed=%v err=%v", changed, err)
+	}
 	changed, err := m.Favorite(t.Context(), user.String(), uuid.NewString())
 	if err == nil || changed {
 		t.Fatalf("expected rollback, changed=%v err=%v", changed, err)

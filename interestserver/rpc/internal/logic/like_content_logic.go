@@ -2,6 +2,7 @@ package logic
 
 import (
 	"context"
+	"errors"
 
 	"interestserver/rpc/internal/svc"
 	"interestserver/rpc/pb"
@@ -40,10 +41,14 @@ func (l *LikeContentLogic) LikeContent(in *pb.InteractionReq) (*pb.InteractionRe
 	defer cancel()
 	changed, err := l.svcCtx.InteractionModel.Like(ctx, userID.String(), contentID.String())
 	if err != nil {
-		return nil, status.Error(codes.Internal, err.Error())
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return nil, status.FromContextError(err).Err()
+		}
+		l.Errorf("like content: %v", err)
+		return nil, status.Error(codes.Internal, "failed to like content")
 	}
-	return &pb.InteractionResp{
-		Success: true,
-		Changed: changed,
-	}, nil
+	if changed {
+		invalidateInteractionStatus(l.svcCtx.Redis, userID.String(), contentID.String())
+	}
+	return &pb.InteractionResp{Success: true, Changed: changed}, nil
 }

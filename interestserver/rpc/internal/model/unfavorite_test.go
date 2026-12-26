@@ -1,0 +1,55 @@
+package model
+
+import (
+	"context"
+	"testing"
+
+	"github.com/google/uuid"
+	"github.com/zeromicro/go-zero/core/stores/sqlx"
+)
+
+func TestUnfavoriteMySQL(t *testing.T) {
+	db := newInteractionTestDB(t)
+	m := NewUserContentInteractionModel(sqlx.NewSqlConnFromDB(db))
+	user, post := uuid.New(), uuid.New()
+	check := func(write func(context.Context, string, string) (bool, error), want bool) {
+		t.Helper()
+		changed, err := write(t.Context(), user.String(), post.String())
+		if err != nil || changed != want {
+			t.Fatalf("changed=%v want=%v err=%v", changed, want, err)
+		}
+	}
+	read := func() *UserContentInteraction {
+		t.Helper()
+		row, err := m.FindOneByUserIdContentId(t.Context(), string(user[:]), string(post[:]))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return row
+	}
+
+	check(m.CancelFavored, false)
+	check(m.Favorite, true)
+	check(m.Like, true)
+	before := read()
+	check(m.Like, false)
+	check(m.CancelFavored, true)
+	check(m.CancelFavored, false)
+	after := read()
+	if after.IsFavorited != 0 || after.FavoriteVersion != 2 || !after.FavoritedAt.Valid ||
+		!after.FavoritedAt.Time.Equal(before.FavoritedAt.Time) {
+		t.Fatalf("unexpected favorite state: %+v", after)
+	}
+	if after.IsLiked != 1 || after.LikeVersion != 1 || !after.LikedAt.Valid ||
+		!after.LikedAt.Time.Equal(before.LikedAt.Time) {
+		t.Fatalf("unexpected like state: %+v", after)
+	}
+
+	var events string
+	err := db.QueryRow(`SELECT GROUP_CONCAT(CONCAT(payload->>'$.count_type', ':', payload->>'$.delta') ORDER BY id)
+		FROM count_outbox WHERE payload->>'$.content_id' = ? AND JSON_TYPE(payload->'$.delta') = 'INTEGER'`,
+		post.String()).Scan(&events)
+	if err != nil || events != "favorite_count:1,likes_count:1,favorite_count:-1" {
+		t.Fatalf("events=%q err=%v", events, err)
+	}
+}
