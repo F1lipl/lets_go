@@ -44,12 +44,19 @@ func TestUnfavoriteMySQL(t *testing.T) {
 		!after.LikedAt.Time.Equal(before.LikedAt.Time) {
 		t.Fatalf("unexpected like state: %+v", after)
 	}
+	check(m.CancelLike, true)
+	check(m.CancelLike, false)
+	if row := read(); row.IsLiked != 0 || row.LikeVersion != 2 || row.FavoriteVersion != 2 {
+		t.Fatalf("unexpected state after unlike: %+v", row)
+	}
 
 	var events string
-	err := db.QueryRow(`SELECT GROUP_CONCAT(CONCAT(payload->>'$.count_type', ':', payload->>'$.delta') ORDER BY id)
-		FROM count_outbox WHERE payload->>'$.content_id' = ? AND JSON_TYPE(payload->'$.delta') = 'INTEGER'`,
-		post.String()).Scan(&events)
-	if err != nil || events != "favorite_count:1,likes_count:1,favorite_count:-1" {
-		t.Fatalf("events=%q err=%v", events, err)
+	var total, distinctIDs int
+	err := db.QueryRow(`SELECT COUNT(*), COUNT(DISTINCT payload->>'$.event_id'),
+		GROUP_CONCAT(IF(payload->>'$.content_id' = ? AND JSON_TYPE(payload->'$.delta') = 'INTEGER',
+			CONCAT(payload->>'$.count_type', ':', payload->>'$.delta'), NULL) ORDER BY id)
+		FROM count_outbox`, post.String()).Scan(&total, &distinctIDs, &events)
+	if err != nil || total != 4 || distinctIDs != 4 || events != "favorite_count:1,likes_count:1,favorite_count:-1,likes_count:-1" {
+		t.Fatalf("total=%d distinct=%d events=%q err=%v", total, distinctIDs, events, err)
 	}
 }

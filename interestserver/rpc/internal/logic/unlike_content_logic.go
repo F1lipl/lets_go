@@ -43,6 +43,9 @@ func (l *UnlikeContentLogic) UnlikeContent(in *pb.InteractionReq) (*pb.Interacti
 		l.Errorf("unlike content: %v", err)
 		return nil, status.Error(codes.Internal, "failed to unlike content")
 	}
+	if changed {
+		invalidateInteractionStatus(l.svcCtx.Redis, userID.String(), contentID.String())
+	}
 	return &pb.InteractionResp{
 		Success: true,
 		Changed: changed,

@@ -24,3 +24,18 @@ InterestRedis:
 
 
 DataSource: "root:123456@tcp(127.0.0.1:3309)/interest_server?charset=utf8mb4&parseTime=true&loc=Asia%2FShanghai"
+
+
+KafkaProducer:
+  Brokers:
+    - "127.0.0.1:9092"
+  Topic: content_count_event
+  ClientID: interestserver
+
+  # Sarama 幂等生产要求所有同步副本确认、单连接最多一个在途请求、至少重试一次。
+  Idempotent: true
+  RequiredAcks: -1
+  MaxOpenRequests: 1
+  RetryMax: 3
+  RetryBackoff: 100ms
+  Timeout: 10s

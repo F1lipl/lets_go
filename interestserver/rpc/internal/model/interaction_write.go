@@ -2,6 +2,9 @@ package model
 
 import (
 	"context"
+	"encoding/json"
+
+	"interestserver/rpc/internal/event"
 
 	"github.com/google/uuid"
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
@@ -9,7 +12,7 @@ import (
 
 // 关系变更与计数事件一起提交。重复操作不写事件。
 func (m *customUserContentInteractionModel) applyInteraction(
-	ctx context.Context, query, userID, contentID, countType string, delta int64,
+	ctx context.Context, query, userID, contentID, countType string, delta int8,
 ) (bool, error) {
 	var changed bool
 	err := m.conn.TransactCtx(ctx, func(ctx context.Context, tx sqlx.Session) error {
@@ -22,10 +25,17 @@ func (m *customUserContentInteractionModel) applyInteraction(
 		if err != nil || rows == 0 {
 			return err
 		}
-		_, err = tx.ExecCtx(ctx, `
-			INSERT INTO count_outbox (payload)
-			VALUES (JSON_OBJECT('event_id', ?, 'content_id', ?, 'count_type', ?, 'delta', CAST(? AS SIGNED)))`,
-			uuid.NewString(), contentID, countType, delta)
+		countEvent := event.CountEvent{
+			EventID:   uuid.NewString(),
+			ContentID: contentID,
+			CountType: countType,
+			Delta:     delta,
+		}
+		payload, err := json.Marshal(countEvent)
+		if err != nil {
+			return err
+		}
+		_, err = tx.ExecCtx(ctx, "INSERT INTO count_outbox (payload) VALUES (?)", payload)
 		if err != nil {
 			return err
 		}
