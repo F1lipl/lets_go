@@ -18,7 +18,11 @@ go run ./rpc -f rpc/etc/interest.yaml
 
 本地开发与 contentServer 共用 MySQL 实例 `127.0.0.1:3309`。兴趣服务使用独立库 `interest_server`，
 点赞与收藏共用 `user_content_interaction` 表，每对用户与帖子只有一行。在 MySQL 客户端执行
-`schema/interest.sql` 可创建缺失的库和表。该脚本仅用于建表，不搬迁历史数据。
+`schema/interest.sql` 和 `schema/count_outbox.sql`（按此顺序）可创建缺失的库和表。两个脚本仅用于建表，不搬迁历史数据。
+
+收藏接口根据 MySQL 的受影响行数判断状态是否变化，请保留连接参数默认值 `clientFoundRows=false`。
+收藏生效时，同一事务向 `count_outbox` 写入一条计数事件。后续投递器应发送原始 `payload`，成功后写入
+`published_at`。当前仅实现事件入库，尚未接入 Kafka 投递器。
 
 `user_id` 和 `content_id` 均为 `BINARY(16)`。goctl 生成的模型使用 Go `string` 承载 UUID 的 16 个原始字节，
 调用模型前需转换 RPC 传入的 UUID 文本。手写 SQL 可使用 `UUID_TO_BIN(?)` 和 `BIN_TO_UUID(...)`。

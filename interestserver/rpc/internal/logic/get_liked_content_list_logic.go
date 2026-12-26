@@ -25,7 +25,5 @@ func NewGetLikedContentListLogic(ctx context.Context, svcCtx *svc.ServiceContext
 
 // 查询点赞列表
 func (l *GetLikedContentListLogic) GetLikedContentList(in *pb.GetInteractionListReq) (*pb.GetInteractionListResp, error) {
-	// todo: add your logic here and delete this line
-
-	return &pb.GetInteractionListResp{}, nil
+	return interactionListPage(l.ctx, in, "liked", l.svcCtx.InteractionModel.FindLikedListByUserID)
 }

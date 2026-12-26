@@ -23,9 +23,7 @@ func NewGetFavoriteContentListLogic(ctx context.Context, svcCtx *svc.ServiceCont
 	}
 }
 
-// 查询收藏列表
+// GetFavoriteContentList 按收藏时间倒序查询，直接读取 MySQL。
 func (l *GetFavoriteContentListLogic) GetFavoriteContentList(in *pb.GetInteractionListReq) (*pb.GetInteractionListResp, error) {
-	// todo: add your logic here and delete this line
-
-	return &pb.GetInteractionListResp{}, nil
+	return interactionListPage(l.ctx, in, "favorite", l.svcCtx.InteractionModel.FindFavoriteListByUserID)
 }
