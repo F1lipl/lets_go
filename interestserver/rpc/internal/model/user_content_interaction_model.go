@@ -19,6 +19,7 @@ type (
 		Favorite(ctx context.Context, userID, contentID string) (bool, error)
 		CancelFavored(ctx context.Context, userID, contentID string) (bool, error)
 		Like(ctx context.Context, userID, contentID string) (bool, error)
+		CancelLike(ctx context.Context, userID, contentID string) (bool, error)
 		FindFavoriteListByUserID(ctx context.Context, userId string, cursor uint64, size uint32) ([]InteractionItem, error)
 		FindLikedListByUserID(ctx context.Context, userId string, cursor uint64, size uint32) ([]InteractionItem, error)
 	}
