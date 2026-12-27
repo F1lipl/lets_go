@@ -1,0 +1,27 @@
+MySQL:
+  Addr: 127.0.0.1:3309
+  Database: interest_server
+  User: interest_relay
+  ServerID: 1001
+  # 相对当前 YAML 所在目录
+  PasswordFile: ../../.runtime/relay.mysql
+  IncludeTableRegex:
+    - '^interest_server\.count_outbox$'
+  HeartbeatPeriod: 5s
+  ReadTimeout: 30s
+
+
+KafkaProducer:
+  Brokers:
+    - "127.0.0.1:9092"
+  Topic: content_count_event
+  ClientID: interest-relay
+
+  # Sarama 幂等生产要求所有同步副本确认、单连接最多一个在途请求、至少重试一次。
+  Idempotent: true
+  RequiredAcks: -1
+  MaxOpenRequests: 1
+  RetryMax: 3
+  RetryBackoff: 100ms
+  Timeout: 10s
+

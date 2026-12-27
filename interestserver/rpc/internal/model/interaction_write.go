@@ -3,8 +3,7 @@ package model
 import (
 	"context"
 	"encoding/json"
-
-	"interestserver/rpc/internal/event"
+	"interestserver/relay/internal/event"
 
 	"github.com/google/uuid"
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
