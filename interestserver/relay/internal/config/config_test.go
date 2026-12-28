@@ -1,16 +1,19 @@
 package config
 
 import (
+	"path/filepath"
 	"testing"
 	"time"
-
-	"github.com/zeromicro/go-zero/core/conf"
 )
 
 func TestKafkaProducerConfig(t *testing.T) {
-	var c Config
-	if err := conf.Load("../../etc/interest.yaml", &c); err != nil {
+	c, err := Load("../../etc/relay.yaml")
+	if err != nil {
 		t.Fatal(err)
+	}
+	want, err := filepath.Abs("../../../.runtime/relay.mysql")
+	if err != nil || c.Canal.PasswordFile != want || c.Canal.ServerID != 1001 {
+		t.Fatalf("unexpected Canal configuration: path=%q serverID=%d err=%v", c.Canal.PasswordFile, c.Canal.ServerID, err)
 	}
 	p := c.KafkaCfg
 	if len(p.Brokers) == 0 || p.Brokers[0] == "" || p.Topic != "content_count_event" || p.ClientID == "" {

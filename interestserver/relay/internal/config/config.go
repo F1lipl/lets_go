@@ -1,6 +1,11 @@
 package config
 
-import "time"
+import (
+	"path/filepath"
+	"time"
+
+	"github.com/zeromicro/go-zero/core/conf"
+)
 
 type CanalConfig struct {
 	Addr              string
@@ -28,4 +33,20 @@ type KafkaProducerConfig struct {
 type Config struct {
 	Canal    CanalConfig         `json:"MySQL"`
 	KafkaCfg KafkaProducerConfig `json:"KafkaProducer"`
+}
+
+// Load 以 YAML 所在目录为基准解析相对路径。
+func Load(path string) (Config, error) {
+	var c Config
+	path, err := filepath.Abs(path)
+	if err != nil {
+		return Config{}, err
+	}
+	if err := conf.Load(path, &c); err != nil {
+		return Config{}, err
+	}
+	if !filepath.IsAbs(c.Canal.PasswordFile) {
+		c.Canal.PasswordFile = filepath.Join(filepath.Dir(path), c.Canal.PasswordFile)
+	}
+	return c, nil
 }

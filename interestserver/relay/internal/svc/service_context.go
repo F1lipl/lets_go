@@ -2,6 +2,10 @@ package svc
 
 import (
 	"errors"
+	"fmt"
+	"os"
+	"strings"
+
 	"interestserver/relay/internal/config"
 
 	"github.com/IBM/sarama"
@@ -15,7 +19,7 @@ import (
 type ServiceContext struct {
 	Config              config.Config
 	Canal               *canal.Canal
-	KafkaCountPublisher *kafka.Publisher
+	KafkaCountPublisher message.Publisher
 }
 
 func NewKafkaPublisher(
@@ -52,19 +56,34 @@ func NewKafkaPublisher(
 }
 
 func NewCanal(c config.CanalConfig) (*canal.Canal, error) {
+	cfg, err := canalConfig(c)
+	if err != nil {
+		return nil, err
+	}
+	return canal.NewCanal(cfg)
+}
+
+func canalConfig(c config.CanalConfig) (*canal.Config, error) {
+	if c.ServerID == 0 {
+		return nil, errors.New("MySQL.ServerID must be nonzero")
+	}
+	data, err := os.ReadFile(c.PasswordFile)
+	if err != nil {
+		return nil, fmt.Errorf("read MySQL.PasswordFile: %w", err)
+	}
 	cfg := canal.NewDefaultConfig()
 	cfg.IncludeTableRegex = c.IncludeTableRegex
-	cfg.Password = c.PasswordFile
+	cfg.Password = strings.TrimSpace(string(data))
+	if cfg.Password == "" {
+		return nil, errors.New("empty MySQL.PasswordFile")
+	}
+	cfg.ServerID = c.ServerID
 	cfg.Addr = c.Addr
 	cfg.User = c.User
 	cfg.HeartbeatPeriod = c.HeartbeatPeriod
 	cfg.ReadTimeout = c.ReadTimeout
-	cfg.Dump.ExecutionPath = "" //这是全量导出功能
-	canalServer, err := canal.NewCanal(cfg)
-	if err != nil {
-		return nil, err
-	}
-	return canalServer, nil
+	cfg.Dump.ExecutionPath = "" // 仅监听增量变更。
+	return cfg, nil
 }
 
 func NewServiceContext(c config.Config) *ServiceContext {
