@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"contentserver/internal/documentstore"
 	"contentserver/internal/domain"
 	"contentserver/internal/model"
 	"contentserver/internal/svc"
@@ -54,8 +55,9 @@ func TestPublishPostMySQL(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	postID, authorID, assetID := uuid.NewString(), uuid.NewString(), uuid.NewString()
-	tagName := "travel-" + postID[:8]
+	postID := ""
+	draftID, authorID, assetID := uuid.NewString(), uuid.NewString(), uuid.NewString()
+	tagName := "travel-" + draftID[:8]
 	// Only remove rows belonging to this test's generated IDs.
 	t.Cleanup(func() {
 		cleanupCtx, done := context.WithTimeout(context.Background(), 10*time.Second)
@@ -66,11 +68,11 @@ func TestPublishPostMySQL(t *testing.T) {
 		}{
 			{"DELETE FROM outbox_event WHERE aggregate_id=?", []any{postID}},
 			{"DELETE FROM content_asset_ref WHERE asset_id=?", []any{assetID}},
-			{"DELETE FROM post_revision_tag WHERE revision_id IN (SELECT revision_id FROM post_revision WHERE post_id=?)", []any{postID}},
-			{"DELETE FROM post_revision WHERE post_id=?", []any{postID}},
+			{"DELETE FROM post_revision_tag WHERE revision_id IN (SELECT revision_id FROM post_revision WHERE post_id=UUID_TO_BIN(?))", []any{postID}},
+			{"DELETE FROM post_revision WHERE post_id=UUID_TO_BIN(?)", []any{postID}},
 			{"DELETE FROM tag WHERE normalized_name=? AND created_by=?", []any{tagName, authorID}},
-			{"DELETE FROM post_draft WHERE post_id=?", []any{postID}},
-			{"DELETE FROM post WHERE post_id=?", []any{postID}},
+			{"DELETE FROM post_draft WHERE author_id=UUID_TO_BIN(?)", []any{authorID}},
+			{"DELETE FROM post WHERE post_id=UUID_TO_BIN(?)", []any{postID}},
 			{"DELETE FROM media_asset WHERE asset_id=?", []any{assetID}},
 		}
 		for _, q := range queries {
@@ -85,15 +87,10 @@ func TestPublishPostMySQL(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := model.NewPostModel(conn).Insert(ctx, &model.Post{
-		PostId: postID, AuthorId: authorID, LifecycleStatus: 1, Visibility: 1, AvailabilityStatus: 1, PostVersion: 1,
-	}); err != nil {
-		t.Fatal(err)
-	}
 	document := `{"schemaVersion":1,"blocks":[{"BlockID":"b1","BlockType":"paragraph","Text":"hello"}]}`
 	if _, err := model.NewPostDraftModel(conn).Insert(ctx, &model.PostDraft{
-		PostId: postID, DraftVersion: 1, Title: "first", CoverAssetId: sql.NullString{String: assetID, Valid: true},
-		DocumentSchemaVersion: 1, DocumentJson: document, TagNamesJson: `["` + tagName + `"]`, PlainText: "hello", BlockCount: 1,
+		DraftId: draftID, AuthorId: authorID, Visibility: 1, DraftVersion: 1, Title: "first", CoverAssetId: sql.NullString{String: assetID, Valid: true},
+		DocumentId: domain.DocumentIDFor(document), TagNamesJson: `["` + tagName + `"]`, BlockCount: 1,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -101,51 +98,51 @@ func TestPublishPostMySQL(t *testing.T) {
 	call := func(c sqlx.SqlConn, actor string, version, draftVersion uint64) (*types.PublishPostData, error) {
 		requestCtx := context.WithValue(context.WithValue(ctx, "userId", actor), "sessionId", "test")
 		logic := NewPublishPostLogic(requestCtx, &svc.ServiceContext{DB: c, OutboxNotifier: notifier})
-		return logic.PublishPost(&types.PublishPostRequest{PostId: postID, ExpectedPostVersion: version, ExpectedDraftVersion: draftVersion})
+		return logic.PublishPost(&types.PublishPostRequest{DraftId: draftID, ExpectedPostVersion: version, ExpectedDraftVersion: draftVersion})
 	}
-	if _, err := call(conn, uuid.NewString(), 1, 1); !errors.Is(err, domain.ErrPostOperationNotAllowed) {
+	if _, err := call(conn, uuid.NewString(), 0, 1); !errors.Is(err, domain.ErrPostOperationNotAllowed) {
 		t.Fatalf("different author: %v", err)
 	}
-	if _, err := call(conn, authorID, 1, 2); !errors.Is(err, domain.ErrDraftVersionConflict) {
+	if _, err := call(conn, authorID, 0, 2); !errors.Is(err, domain.ErrDraftVersionConflict) {
 		t.Fatalf("draft conflict: %v", err)
 	}
 	if _, err := conn.ExecCtx(ctx, "UPDATE media_asset SET status=2 WHERE asset_id=?", assetID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := call(conn, authorID, 1, 1); !errors.Is(err, domain.ErrMediaAssetNotReady) {
+	if _, err := call(conn, authorID, 0, 1); !errors.Is(err, domain.ErrMediaAssetNotReady) {
 		t.Fatalf("unfinished asset: %v", err)
 	}
 	if _, err := conn.ExecCtx(ctx, "UPDATE media_asset SET status=3 WHERE asset_id=?", assetID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := conn.ExecCtx(ctx, "UPDATE post_draft SET image_count=1 WHERE post_id=?", postID); err != nil {
+	if _, err := conn.ExecCtx(ctx, "UPDATE post_draft SET image_count=1 WHERE draft_id=UUID_TO_BIN(?)", draftID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := call(conn, authorID, 1, 1); !errors.Is(err, domain.ErrDraftContentInvalid) {
+	if _, err := call(conn, authorID, 0, 1); !errors.Is(err, domain.ErrDraftContentInvalid) {
 		t.Fatalf("missing image references: %v", err)
 	}
-	if _, err := conn.ExecCtx(ctx, "UPDATE post_draft SET image_count=0 WHERE post_id=?", postID); err != nil {
+	if _, err := conn.ExecCtx(ctx, "UPDATE post_draft SET image_count=0 WHERE draft_id=UUID_TO_BIN(?)", draftID); err != nil {
 		t.Fatal(err)
 	}
-	if result, err := call(failOutboxConn{conn}, authorID, 1, 1); err == nil || result != nil {
+	if result, err := call(failOutboxConn{conn}, authorID, 0, 1); err == nil || result != nil {
 		t.Fatal("failed outbox returned success")
 	}
 	if got := notifier.count.Load(); got != 0 {
 		t.Fatalf("outbox notified before a successful commit: %d", got)
 	}
 	var count int
-	if err := conn.QueryRowCtx(ctx, &count, "SELECT COUNT(*) FROM post_revision WHERE post_id=?", postID); err != nil || count != 0 {
+	if err := conn.QueryRowCtx(ctx, &count, "SELECT COUNT(*) FROM post_revision WHERE source_draft_id=UUID_TO_BIN(?)", draftID); err != nil || count != 0 {
 		t.Fatalf("rollback revision count=%d err=%v", count, err)
 	}
-	row, err := model.NewPostModel(conn).FindOne(ctx, postID)
-	if err != nil || row.PostVersion != 1 || row.RevisionSequence != 0 {
-		t.Fatalf("rollback post: %+v %v", row, err)
+	if err := conn.QueryRowCtx(ctx, &count, "SELECT COUNT(*) FROM post WHERE author_id=UUID_TO_BIN(?)", authorID); err != nil || count != 0 {
+		t.Fatalf("rollback post: %d %v", count, err)
 	}
-	first, err := call(conn, authorID, 1, 1)
+	first, err := call(conn, authorID, 0, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if first.RevisionNumber != 1 || first.PostVersion != 2 {
+	postID = first.PostId
+	if first.RevisionNumber != 1 || first.PostVersion != 1 || first.PostId == draftID {
 		t.Fatalf("first publication: %+v", first)
 	}
 	var firstTagCount int
@@ -156,18 +153,64 @@ func TestPublishPostMySQL(t *testing.T) {
 	if got := notifier.count.Load(); got != 1 {
 		t.Fatalf("first committed publication notifications: %d", got)
 	}
-	if _, err := call(conn, authorID, 1, 1); !errors.Is(err, domain.ErrPostVersionConflict) {
-		t.Fatalf("stale publish: %v", err)
+	if _, err := model.NewPostDraftModel(conn).FindOne(ctx, draftID); !errors.Is(err, model.ErrNotFound) {
+		t.Fatalf("draft left after publish: %v", err)
+	}
+	retry, err := call(conn, authorID, 0, 1)
+	if err != nil || *retry != *first {
+		t.Fatalf("publish replay: %+v %v", retry, err)
 	}
 	firstRow, _ := model.NewPostModel(conn).FindOne(ctx, postID)
-	if _, err := conn.ExecCtx(ctx, "UPDATE post_draft SET title='second',draft_version=2 WHERE post_id=?", postID); err != nil {
+	requestCtx := context.WithValue(context.WithValue(ctx, "userId", authorID), "sessionId", "test")
+	store, err := documentstore.NewDirectory(t.TempDir())
+	if err != nil {
 		t.Fatal(err)
+	}
+	service := &svc.ServiceContext{DB: conn, Documents: store}
+	edit := func() string {
+		t.Helper()
+		data, err := NewEditPostLogic(requestCtx, service).EditPost(&types.EditPostRequest{PostId: postID, ExpectedPostVersion: 1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return data.DraftId
+	}
+	original := edit()
+	if original != edit() {
+		t.Fatal("edit did not resume")
+	}
+	if _, err := NewDiscardDraftLogic(requestCtx, service).DiscardDraft(&types.DiscardDraftRequest{DraftId: original, ExpectedDraftVersion: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if err := conn.QueryRowCtx(ctx, &count, "SELECT COUNT(*) FROM content_asset_ref WHERE owner_type=1 AND owner_id=?", original); err != nil || count != 0 {
+		t.Fatalf("discard refs: %d %v", count, err)
+	}
+	draftID = edit()
+	if draftID == original {
+		t.Fatal("discarded draft ID reused")
+	}
+	editRow, err := model.NewPostDraftModel(conn).FindOne(ctx, draftID)
+	if err != nil || editRow.Title != "first" || editRow.BaseRevisionId.String != first.RevisionId || editRow.DocumentId != domain.DocumentIDFor(document) || !strings.Contains(editRow.TagNamesJson, tagName) {
+		t.Fatalf("edit: %+v %v", editRow, err)
+	}
+	saved, err := NewSavePostDraftLogic(requestCtx, service).SavePostDraft(&types.SavePostDraftRequest{
+		DraftId: draftID, ExpectedDraftVersion: 1, Title: "second", Cover: types.CoverInput{AssetId: assetID},
+		TagNames: []string{tagName}, Document: types.PostDocument{SchemaVersion: 1, Blocks: []types.ContentBlock{{BlockId: "image", BlockType: "image", AssetIds: []string{assetID}}}},
+	})
+	if err != nil || saved.DraftVersion != 2 {
+		t.Fatalf("save edit: %+v %v", saved, err)
+	}
+	if _, err := NewDiscardDraftLogic(requestCtx, service).DiscardDraft(&types.DiscardDraftRequest{DraftId: draftID, ExpectedDraftVersion: 1}); !errors.Is(err, domain.ErrDraftVersionConflict) {
+		t.Fatalf("stale discard: %v", err)
+	}
+	if _, err := call(conn, authorID, 0, 2); !errors.Is(err, domain.ErrPostVersionConflict) {
+		t.Fatalf("stale publish: %v", err)
 	}
 	var wg sync.WaitGroup
 	results := make(chan error, 2)
 	for i := 0; i < 2; i++ {
 		wg.Add(1)
-		go func() { defer wg.Done(); _, err := call(conn, authorID, 2, 2); results <- err }()
+		go func() { defer wg.Done(); _, err := call(conn, authorID, 1, 2); results <- err }()
 	}
 	wg.Wait()
 	close(results)
@@ -181,29 +224,38 @@ func TestPublishPostMySQL(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if success != 1 || conflicts != 1 {
+	if success != 2 || conflicts != 0 {
 		t.Fatalf("concurrent results: %d successes, %d conflicts", success, conflicts)
 	}
 	if got := notifier.count.Load(); got != 2 {
 		t.Fatalf("committed publication notifications: %d", got)
 	}
-	row, err = model.NewPostModel(conn).FindOne(ctx, postID)
-	if err != nil || row.RevisionSequence != 2 || row.PostVersion != 3 || row.LifecycleStatus != 3 || !row.FirstPublishedAt.Time.Equal(firstRow.FirstPublishedAt.Time) {
+	row, err := model.NewPostModel(conn).FindOne(ctx, postID)
+	if err != nil || row.RevisionSequence != 2 || row.PostVersion != 2 || row.LifecycleStatus != 3 || !row.FirstPublishedAt.Time.Equal(firstRow.FirstPublishedAt.Time) {
 		t.Fatalf("republish post: %+v %v", row, err)
 	}
 	oldRevision, err := model.NewPostRevisionModel(conn).FindOne(ctx, first.RevisionId)
 	if err != nil || oldRevision.Title != "first" {
 		t.Fatalf("old snapshot changed: %+v %v", oldRevision, err)
 	}
-	draftRow, _ := model.NewPostDraftModel(conn).FindOne(ctx, postID)
-	if oldRevision.DocumentJson != draftRow.DocumentJson {
-		t.Fatal("publication re-encoded document")
+	if oldRevision.DocumentId != editRow.DocumentId {
+		t.Fatal("publication changed document reference")
 	}
 	if err := conn.QueryRowCtx(ctx, &count, "SELECT COUNT(*) FROM outbox_event WHERE aggregate_id=? AND status=1 AND event_type='PostPublished'", postID); err != nil || count != 2 {
 		t.Fatalf("outbox count=%d err=%v", count, err)
 	}
-	if _, err := conn.ExecCtx(ctx, "UPDATE post SET lifecycle_status=4,post_version=4 WHERE post_id=?", postID); err != nil {
+	if err := conn.QueryRowCtx(ctx, &count, "SELECT COUNT(*) FROM content_asset_ref WHERE owner_type=2 AND owner_id=? AND usage_type=2", row.PublishedRevisionId.String); err != nil || count != 1 {
+		t.Fatalf("published image references: %d %v", count, err)
+	}
+	next, err := NewEditPostLogic(requestCtx, service).EditPost(&types.EditPostRequest{PostId: postID, ExpectedPostVersion: 2})
+	if err != nil {
 		t.Fatal(err)
+	}
+	if _, err := NewDeletePostLogic(requestCtx, service).DeletePost(&types.DeletePostRequest{PostId: postID, ExpectedPostVersion: 2}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := model.NewPostDraftModel(conn).FindOne(ctx, next.DraftId); !errors.Is(err, model.ErrNotFound) {
+		t.Fatalf("orphan edit after delete: %v", err)
 	}
 	if _, err := call(conn, authorID, 4, 2); !errors.Is(err, domain.ErrPostAlreadyDeleted) {
 		t.Fatalf("deleted post: %v", err)

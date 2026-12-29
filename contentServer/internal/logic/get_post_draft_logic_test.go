@@ -21,12 +21,16 @@ func draftReadFixture(t *testing.T) (*fakePostReadQueries, domain.UserID) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	body := `{"schemaVersion":1,"blocks":[{"blockId":"b1","blockType":"paragraph","text":"draft text"}],"extension":{"future":true}}`
+	id := domain.DocumentIDFor(body)
+	draftID, _ := domain.NewDraftID()
+	post.LifecycleStatus = domain.LifecyclePublished
 	return &fakePostReadQueries{
-		post: post,
+		documents: testDocumentStore{id: body},
+		post:      post,
 		draft: &domain.PostDraft{
-			PostID: post.PostID, Title: "saved title", Summary: "saved summary", Version: 7,
-			Document:              `{"schemaVersion":1,"blocks":[{"blockId":"b1","blockType":"paragraph","text":"draft text"}],"extension":{"future":true}}`,
-			DocumentSchemaVersion: 1, TagNames: []string{"旅行"}, UpdatedAt: time.Now().UTC(),
+			DraftID: draftID, AuthorID: author, PostID: post.PostID, Title: "saved title", Summary: "saved summary", Version: 7,
+			DocumentID: id, TagNames: []string{"旅行"}, UpdatedAt: time.Now().UTC(),
 		},
 	}, author
 }
@@ -37,11 +41,11 @@ func TestReadPostDraftReturnsStoredDocumentAndVersions(t *testing.T) {
 	queries.draft.Cover = &domain.Cover{AssetID: assetID, FocusX: 0.25, FocusY: 0.75, CropStyle: "square"}
 	queries.post.LifecycleStatus = domain.LifecyclePublished
 	queries.post.Version = 4
-	data, err := readPostDraft(context.Background(), queries, nil, queries.post.PostID, author)
+	data, err := readPostDraft(context.Background(), queries, queries, nil, queries.draft.DraftID, author, queries.documents)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if data.Status != "published" || data.Visibility != "private" || data.Title != "saved title" ||
+	if data.Status != "draft" || data.Visibility != "private" || data.Title != "saved title" ||
 		data.PostVersion != 4 || data.DraftVersion != 7 || !data.HasCover || data.Cover.AssetId != assetID.String() ||
 		data.Cover.FocusX != 0.25 || data.Cover.FocusY != 0.75 || data.Cover.CropStyle != "square" ||
 		data.UpdatedAt != queries.draft.UpdatedAt.Format(time.RFC3339Nano) || len(data.TagNames) != 1 {
@@ -55,7 +59,7 @@ func TestReadPostDraftReturnsStoredDocumentAndVersions(t *testing.T) {
 	if err := json.Unmarshal(wire, &body); err != nil {
 		t.Fatal(err)
 	}
-	if string(body["document"]) != queries.draft.Document {
+	if string(body["document"]) != queries.documents[queries.draft.DocumentID] {
 		t.Fatalf("stored document changed or became a string: %s", body["document"])
 	}
 	if _, exists := body["mediaAssets"]; exists {
@@ -65,7 +69,7 @@ func TestReadPostDraftReturnsStoredDocumentAndVersions(t *testing.T) {
 		t.Fatalf("unnecessary read: %+v", queries)
 	}
 	queries.draft.Cover, queries.draft.TagNames = nil, nil
-	data, err = readPostDraft(context.Background(), queries, nil, queries.post.PostID, author)
+	data, err = readPostDraft(context.Background(), queries, queries, nil, queries.draft.DraftID, author, queries.documents)
 	if err != nil || data.HasCover || data.Cover.AssetId != "" || data.TagNames == nil || len(data.TagNames) != 0 {
 		t.Fatalf("empty optional content = %+v, err = %v", data, err)
 	}
@@ -84,8 +88,8 @@ func TestReadPostDraftChecksPostBeforeLoadingBody(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			queries, author := draftReadFixture(t)
 			tc.set(queries, &author)
-			data, err := readPostDraft(context.Background(), queries, nil, queries.post.PostID, author)
-			if data != nil || !errors.Is(err, tc.want) || queries.draftReads != 0 {
+			data, err := readPostDraft(context.Background(), queries, queries, nil, queries.draft.DraftID, author, queries.documents)
+			if data != nil || !errors.Is(err, tc.want) || queries.draftReads != 1 {
 				t.Fatalf("read = %+v, err = %v, body reads = %d", data, err, queries.draftReads)
 			}
 		})
@@ -95,16 +99,16 @@ func TestReadPostDraftChecksPostBeforeLoadingBody(t *testing.T) {
 func TestReadPostDraftHandlesMissingOrMismatchedDraft(t *testing.T) {
 	queries, author := draftReadFixture(t)
 	queries.draftErr = domain.ErrDraftNotFound
-	if data, err := readPostDraft(context.Background(), queries, nil, queries.post.PostID, author); data != nil || !errors.Is(err, domain.ErrDraftNotFound) {
+	if data, err := readPostDraft(context.Background(), queries, queries, nil, queries.draft.DraftID, author, queries.documents); data != nil || !errors.Is(err, domain.ErrDraftNotFound) {
 		t.Fatalf("missing draft = %+v, %v", data, err)
 	}
 	queries.draftErr = errors.New("database read unavailable")
-	if data, err := readPostDraft(context.Background(), queries, nil, queries.post.PostID, author); data != nil || !errors.Is(err, queries.draftErr) {
+	if data, err := readPostDraft(context.Background(), queries, queries, nil, queries.draft.DraftID, author, queries.documents); data != nil || !errors.Is(err, queries.draftErr) {
 		t.Fatalf("draft read failure = %+v, %v", data, err)
 	}
 	queries.draftErr = nil
 	queries.draft.PostID, _ = domain.ParsePostID(uuid.NewString())
-	if data, err := readPostDraft(context.Background(), queries, nil, queries.post.PostID, author); data != nil || err == nil {
+	if data, err := readPostDraft(context.Background(), queries, queries, nil, queries.draft.DraftID, author, queries.documents); data != nil || err == nil {
 		t.Fatalf("mismatched draft = %+v, %v", data, err)
 	}
 }
@@ -118,7 +122,17 @@ func TestGetPostDraftRejectsInvalidInputBeforeDatabaseRead(t *testing.T) {
 		t.Fatalf("missing current user = %v", err)
 	}
 	ctx = context.WithValue(context.WithValue(ctx, "userId", uuid.NewString()), "sessionId", "test")
-	if _, err := NewGetPostDraftLogic(ctx, nil).GetPostDraft(&types.GetPostDraftRequest{PostId: "invalid"}); !errors.Is(err, domain.ErrInvalidPostID) {
+	if _, err := NewGetPostDraftLogic(ctx, nil).GetPostDraft(&types.GetPostDraftRequest{DraftId: "invalid"}); !errors.Is(err, domain.ErrInvalidDraftID) {
 		t.Fatalf("invalid post ID = %v", err)
+	}
+}
+
+func TestStandaloneDraftReadDoesNotLoadPost(t *testing.T) {
+	q, author := draftReadFixture(t)
+	q.draft.PostID = domain.PostID{}
+	q.draft.Visibility = domain.VisibilityPublic
+	data, err := readPostDraft(context.Background(), q, nil, nil, q.draft.DraftID, author, q.documents)
+	if err != nil || data.PostId != "" || data.DraftId != q.draft.DraftID.String() || data.PostVersion != 0 || q.postReads != 0 {
+		t.Fatalf("standalone draft: %+v %v", data, err)
 	}
 }

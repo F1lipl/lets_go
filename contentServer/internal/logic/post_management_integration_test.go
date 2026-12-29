@@ -28,7 +28,7 @@ type summaryOnlyConn struct {
 }
 
 func (c summaryOnlyConn) QueryRowsCtx(ctx context.Context, dest any, query string, args ...any) error {
-	if strings.Contains(query, "document_json") || strings.Contains(query, "plain_text") {
+	if strings.Contains(query, "document_id") {
 		return errors.New("list attempted to load document")
 	}
 	if c.failStats && strings.Contains(query, "`post_stats`") {
@@ -73,7 +73,12 @@ func TestPostManagementMySQL(t *testing.T) {
 			}
 		}
 		for _, id := range postIDs {
-			for _, query := range []string{"DELETE FROM post_card_projection WHERE post_id=?", "DELETE FROM post_stats WHERE post_id=?", "DELETE FROM post_draft WHERE post_id=?", "DELETE FROM post WHERE post_id=?"} {
+			if _, err := conn.ExecCtx(cleanupCtx, "DELETE FROM post_draft WHERE draft_id=UUID_TO_BIN(?)", id); err != nil {
+				t.Errorf("cleanup draft: %v", err)
+			}
+		}
+		for _, id := range postIDs {
+			for _, query := range []string{"DELETE FROM post_card_projection WHERE post_id=UUID_TO_BIN(?)", "DELETE FROM post_stats WHERE post_id=UUID_TO_BIN(?)", "DELETE FROM post WHERE post_id=UUID_TO_BIN(?)"} {
 				if _, err := conn.ExecCtx(cleanupCtx, query, id); err != nil {
 					t.Errorf("cleanup post: %v", err)
 				}
@@ -92,6 +97,18 @@ func TestPostManagementMySQL(t *testing.T) {
 		t.Fatal(err)
 	}
 	base := time.Date(2090, 1, 1, 12, 0, 0, 0, time.UTC)
+	addDraft := func(owner string) string {
+		t.Helper()
+		id := uuid.NewString()
+		postIDs = append(postIDs, id)
+		if _, err := model.NewPostDraftModel(conn).Insert(ctx, &model.PostDraft{
+			DraftId: id, AuthorId: owner, Visibility: uint64(domain.VisibilityPrivate), DraftVersion: 1,
+			Title: "draft " + id, DocumentId: domain.DocumentIDFor("draft"), TagNamesJson: "[]",
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
 	addPost := func(owner string, status domain.LifecycleStatus, visibility domain.Visibility) (string, string) {
 		t.Helper()
 		id, revisionID := uuid.NewString(), ""
@@ -111,14 +128,11 @@ func TestPostManagementMySQL(t *testing.T) {
 		if _, err := model.NewPostModel(conn).Insert(ctx, row); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := conn.ExecCtx(ctx, "UPDATE post SET created_at=?,updated_at=? WHERE post_id=?", base, base, id); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := model.NewPostDraftModel(conn).Insert(ctx, &model.PostDraft{PostId: id, DraftVersion: 1, Title: "draft " + id, CoverAssetId: sql.NullString{String: assetID, Valid: true}, DocumentSchemaVersion: 1, DocumentJson: `{"schemaVersion":1,"blocks":[]}`, TagNamesJson: `[]`}); err != nil {
+		if _, err := conn.ExecCtx(ctx, "UPDATE post SET created_at=?,updated_at=? WHERE post_id=UUID_TO_BIN(?)", base, base, id); err != nil {
 			t.Fatal(err)
 		}
 		if revisionID != "" {
-			if _, err := model.NewPostRevisionModel(conn).Insert(ctx, &model.PostRevision{RevisionId: revisionID, PostId: id, RevisionNumber: 1, SourceDraftVersion: 1, Title: "published " + id, CoverAssetId: sql.NullString{String: assetID, Valid: true}, DocumentSchemaVersion: 1, DocumentJson: `{"schemaVersion":1,"blocks":[]}`, PublishedAt: base}); err != nil {
+			if _, err := model.NewPostRevisionModel(conn).Insert(ctx, &model.PostRevision{RevisionId: revisionID, PostId: id, RevisionNumber: 1, SourceDraftVersion: 1, Title: "published " + id, CoverAssetId: sql.NullString{String: assetID, Valid: true}, DocumentId: domain.DocumentIDFor(`{"schemaVersion":1,"blocks":[]}`), PublishedAt: base}); err != nil {
 				t.Fatal(err)
 			}
 			postID, _ := domain.ParsePostID(id)
@@ -135,10 +149,12 @@ func TestPostManagementMySQL(t *testing.T) {
 	p1, r1 := addPost(authorID, domain.LifecyclePublished, domain.VisibilityPublic)
 	p2, r2 := addPost(authorID, domain.LifecyclePublished, domain.VisibilityPublic)
 	private, privateRevision := addPost(authorID, domain.LifecyclePublished, domain.VisibilityPrivate)
-	draftID, _ := addPost(authorID, domain.LifecycleDraft, domain.VisibilityPrivate)
+	draftID := addDraft(authorID)
 	addPost(authorID, domain.LifecycleDeleted, domain.VisibilityPrivate)
-	addPost(uuid.NewString(), domain.LifecycleDraft, domain.VisibilityPrivate)
-	if _, err := conn.ExecCtx(ctx, "UPDATE post_draft SET draft_version=2 WHERE post_id=?", p1); err != nil {
+	addDraft(uuid.NewString())
+	editID := uuid.NewString()
+	postIDs = append(postIDs, editID)
+	if _, err := model.NewPostDraftModel(conn).Insert(ctx, &model.PostDraft{DraftId: editID, AuthorId: authorID, Visibility: 1, PostId: sql.NullString{String: p1, Valid: true}, BaseRevisionId: sql.NullString{String: r1, Valid: true}, DraftVersion: 2, Title: "edited", DocumentId: domain.DocumentIDFor("edit"), TagNamesJson: "[]"}); err != nil {
 		t.Fatal(err)
 	}
 	for id, count := range map[string]uint64{p1: 7, p2: 3} {
@@ -178,24 +194,36 @@ func TestPostManagementMySQL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !first.HasMore || second.HasMore || len(first.Items) != 2 || len(second.Items) != 2 {
+	if !first.HasMore || second.HasMore || len(first.Items) != 2 || len(second.Items) != 1 {
 		t.Fatalf("creator pages = %+v %+v", first, second)
 	}
 	seen := map[string]bool{}
 	for _, item := range append(first.Items, second.Items...) {
+		if item.Title != "published "+item.PostId {
+			t.Fatalf("draft affected published title %s", item.Title)
+		}
 		if seen[item.PostId] {
 			t.Fatal("creator cursor repeated a post")
 		}
 		seen[item.PostId] = true
-		if item.HasUnpublishedChanges != (item.PostId == p1 || item.PostId == draftID) {
+		if item.HasUnpublishedChanges != (item.PostId == p1) {
 			t.Fatalf("unpublished changes: %+v", item)
 		}
 	}
-	if !seen[p1] || !seen[p2] || !seen[private] || !seen[draftID] {
+	if !seen[p1] || !seen[p2] || !seen[private] || seen[draftID] {
 		t.Fatalf("creator list included wrong author or state: %v", seen)
 	}
-	if data, err := mine.ListMyPosts(&types.ListMyPostsRequest{Status: "draft"}); err != nil || len(data.Items) != 1 || data.Items[0].PostId != draftID {
-		t.Fatalf("draft filter=%+v %v", data, err)
+	drafts, err := mine.ListMyPosts(&types.ListMyPostsRequest{Status: "draft", Limit: 1})
+	if err != nil || len(drafts.Items) != 1 || !drafts.HasMore {
+		t.Fatalf("draft page: %+v %v", drafts, err)
+	}
+	more, err := mine.ListMyPosts(&types.ListMyPostsRequest{Status: "draft", Limit: 1, Cursor: drafts.NextCursor})
+	if err != nil || len(more.Items) != 1 || more.HasMore {
+		t.Fatalf("draft page two: %+v %v", more, err)
+	}
+	byID := map[string]types.CreatorPostCard{drafts.Items[0].DraftId: drafts.Items[0], more.Items[0].DraftId: more.Items[0]}
+	if byID[editID].Title != "edited" || byID[editID].PostId != p1 || byID[draftID].Title != "draft "+draftID || byID[draftID].PostId != "" {
+		t.Fatalf("draft list: %+v", byID)
 	}
 	if _, err := mine.ListMyPosts(&types.ListMyPostsRequest{Status: "published", Cursor: first.NextCursor}); ecode.FromError(err) != ecode.InvalidCursor {
 		t.Fatalf("cross-filter cursor=%v", err)
@@ -294,10 +322,10 @@ func TestPostManagementMySQL(t *testing.T) {
 	}
 	newRevisionID := uuid.NewString()
 	revisionIDs = append(revisionIDs, newRevisionID)
-	if _, err := model.NewPostRevisionModel(conn).Insert(ctx, &model.PostRevision{RevisionId: newRevisionID, PostId: p2, RevisionNumber: 2, SourceDraftVersion: 1, Title: "new publication", CoverAssetId: sql.NullString{String: assetID, Valid: true}, DocumentSchemaVersion: 1, DocumentJson: `{"schemaVersion":1,"blocks":[]}`, PublishedAt: base.Add(time.Second)}); err != nil {
+	if _, err := model.NewPostRevisionModel(conn).Insert(ctx, &model.PostRevision{RevisionId: newRevisionID, PostId: p2, RevisionNumber: 2, SourceDraftVersion: 1, Title: "new publication", CoverAssetId: sql.NullString{String: assetID, Valid: true}, DocumentId: domain.DocumentIDFor(`{"schemaVersion":1,"blocks":[]}`), PublishedAt: base.Add(time.Second)}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := conn.ExecCtx(ctx, "UPDATE post SET published_revision_id=?,revision_sequence=2,post_version=5,last_published_at=? WHERE post_id=?", newRevisionID, base.Add(time.Second), p2); err != nil {
+	if _, err := conn.ExecCtx(ctx, "UPDATE post SET published_revision_id=?,revision_sequence=2,post_version=5,last_published_at=? WHERE post_id=UUID_TO_BIN(?)", newRevisionID, base.Add(time.Second), p2); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := change(conn, p2, 5, "private"); err != nil {

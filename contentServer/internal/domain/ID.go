@@ -191,3 +191,42 @@ func parseUUID(value string, invalidError error) (uuid.UUID, error) {
 
 	return id, nil
 }
+
+type DraftID struct {
+	value uuid.UUID
+}
+
+func NewDraftID() (DraftID, error) {
+	id, err := uuid.NewV7()
+	if err != nil {
+		return DraftID{}, err
+	}
+
+	return DraftID{value: id}, nil
+}
+
+func ParseDraftID(value string) (DraftID, error) {
+	id, err := parseUUID(value, ErrInvalidDraftID)
+	if err != nil {
+		return DraftID{}, err
+	}
+
+	return DraftID{value: id}, nil
+}
+
+func (id DraftID) String() string {
+	return id.value.String()
+}
+
+// Clone returns an independent value copy of id.
+func (id DraftID) Clone() DraftID {
+	return DraftID{value: id.value}
+}
+
+func (id DraftID) IsZero() bool {
+	return id.value == uuid.Nil
+}
+
+func (id DraftID) Bytes() []byte {
+	return uuidBytes(id.value)
+}

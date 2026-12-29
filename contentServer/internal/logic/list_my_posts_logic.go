@@ -10,7 +10,7 @@ import (
 	"contentserver/internal/domain"
 	"contentserver/internal/ecode"
 	"contentserver/internal/identity"
-	"contentserver/internal/respository"
+	"contentserver/internal/model"
 	"contentserver/internal/svc"
 	"contentserver/internal/types"
 
@@ -47,22 +47,22 @@ func (l *ListMyPostsLogic) ListMyPosts(req *types.ListMyPostsRequest) (*types.Li
 	if err != nil {
 		return nil, err
 	}
-	var status domain.LifecycleStatus
+	list := model.ListPublishedByAuthor
+	status := "published"
 	switch req.Status {
-	case "":
+	case "", "published":
 	case "draft":
-		status = domain.LifecycleDraft
-	case "published":
-		status = domain.LifecyclePublished
+		status = "draft"
+		list = model.ListDraftsByAuthor
 	default:
 		return nil, domain.ErrInvalidLifecycleStatus
 	}
 	filter := authorID.String() + ":" + req.Status
-	after, err := decodePostCursor(req.Cursor, "mine", filter)
+	after, err := decodePostCursor(req.Cursor, "mine-v2", filter)
 	if err != nil {
 		return nil, err
 	}
-	rows, err := respository.NewPostRepository().ListAuthorPosts(l.ctx, l.svcCtx.DB, authorID, status, after, limit+1)
+	rows, err := list(l.ctx, l.svcCtx.DB, authorID.String(), after.At, after.ID, limit+1)
 	if err != nil {
 		return nil, err
 	}
@@ -71,28 +71,29 @@ func (l *ListMyPostsLogic) ListMyPosts(req *types.ListMyPostsRequest) (*types.Li
 		rows = rows[:limit]
 	}
 	for _, row := range rows {
-		visibility, err := visibilityValue(row.Post.Visibility)
+		visibility, err := visibilityValue(domain.Visibility(row.Visibility))
 		if err != nil {
 			return nil, err
 		}
-		status := "draft"
-		if row.Post.LifecycleStatus == domain.LifecyclePublished {
-			status = "published"
+		item := types.CreatorPostCard{PostId: row.PostID.String, DraftId: row.DraftID.String, Title: row.Title, Summary: row.Summary,
+			HasCover: row.CoverAssetID.Valid, Status: status, Visibility: visibility, PostVersion: row.PostVersion,
+			DraftVersion: row.DraftVersion, HasUnpublishedChanges: row.DraftID.Valid, PublishedRevisionId: row.RevisionID.String,
+			UpdatedAt: row.UpdatedAt.Format(time.RFC3339Nano)}
+		if row.CoverAssetID.Valid {
+			item.Cover = types.CoverView{AssetId: row.CoverAssetID.String, FocusX: row.CoverFocusX.Float64, FocusY: row.CoverFocusY.Float64, CropStyle: row.CoverCropStyle}
 		}
-		item := types.CreatorPostCard{PostId: row.Post.PostID.String(), Title: row.Title, Summary: row.Summary,
-			HasCover: row.Cover != nil, Cover: coverView(row.Cover), Status: status, Visibility: visibility,
-			PostVersion: row.Post.Version, DraftVersion: row.DraftVersion, HasUnpublishedChanges: row.HasUnpublishedChanges(), UpdatedAt: row.LastUpdatedAt().Format(time.RFC3339Nano)}
-		if row.Post.PublishedRevisionID != nil {
-			item.PublishedRevisionId = row.Post.PublishedRevisionID.String()
-		}
-		if row.Post.LastPublishedAt != nil {
-			item.PublishedAt = row.Post.LastPublishedAt.Format(time.RFC3339Nano)
+		if row.PublishedAt.Valid {
+			item.PublishedAt = row.PublishedAt.Time.Format(time.RFC3339Nano)
 		}
 		data.Items = append(data.Items, item)
 	}
 	if data.HasMore {
-		last := rows[len(rows)-1].Post
-		data.NextCursor = encodePostCursor("mine", filter, domain.PostListPosition{At: last.CreatedAt, ID: last.PostID.String()})
+		last := rows[len(rows)-1]
+		id := last.PostID.String
+		if status == "draft" {
+			id = last.DraftID.String
+		}
+		data.NextCursor = encodePostCursor("mine-v2", filter, domain.PostListPosition{At: last.CursorAt, ID: id})
 	}
 	return data, nil
 }

@@ -17,16 +17,15 @@ const (
 // DraftContent is a validated full replacement for the editable draft.
 // Document stays serialized; its derived fields are calculated only on write.
 type DraftContent struct {
-	Title                 string
-	Summary               string
-	Cover                 *Cover
-	Document              string
-	DocumentSchemaVersion uint64
-	PlainText             string
-	BlockCount            uint64
-	ImageCount            uint64
-	TagNames              []string
-	AssetRefs             []DraftAssetRef
+	Title      string
+	Summary    string
+	Cover      *Cover
+	Document   string
+	DocumentID string
+	BlockCount uint64
+	ImageCount uint64
+	TagNames   []string
+	AssetRefs  []DraftAssetRef
 }
 
 func NewDraftContent(title, summary string, cover *Cover, document string, tagNames []string) (*DraftContent, error) {
@@ -54,14 +53,13 @@ func NewDraftContent(title, summary string, cover *Cover, document string, tagNa
 	}
 	content := &DraftContent{
 		Title: title, Summary: summary, Cover: cloneCover(cover), Document: document,
-		DocumentSchemaVersion: parsed.SchemaVersion, BlockCount: uint64(len(parsed.Blocks)),
+		DocumentID: DocumentIDFor(document), BlockCount: uint64(len(parsed.Blocks)),
 		TagNames: make([]string, 0, len(preparedTags)),
 	}
 	for _, tag := range preparedTags {
 		content.TagNames = append(content.TagNames, tag.Display)
 	}
 	blockByID := make(map[string]ContentBlock, len(parsed.Blocks))
-	var plain strings.Builder
 	for _, block := range parsed.Blocks {
 		if block.BlockID == "" || len(block.BlockID) > 64 || !printableASCII(block.BlockID) ||
 			len(block.ParentBlockID) > 64 || !printableASCII(block.ParentBlockID) ||
@@ -72,14 +70,6 @@ func NewDraftContent(title, summary string, cover *Cover, document string, tagNa
 			return nil, ErrDraftContentInvalid
 		}
 		blockByID[block.BlockID] = block
-		if block.Title != "" {
-			plain.WriteString(block.Title)
-			plain.WriteByte('\n')
-		}
-		if block.Text != "" {
-			plain.WriteString(block.Text)
-			plain.WriteByte('\n')
-		}
 		for i, assetID := range block.AssetIDs {
 			if assetID.IsZero() || len(content.AssetRefs) >= maxDraftImages {
 				return nil, ErrDraftContentInvalid
@@ -103,7 +93,6 @@ func NewDraftContent(title, summary string, cover *Cover, document string, tagNa
 			parentID = parent.ParentBlockID
 		}
 	}
-	content.PlainText = plain.String()
 	content.ImageCount = uint64(len(content.AssetRefs))
 	return content, nil
 }

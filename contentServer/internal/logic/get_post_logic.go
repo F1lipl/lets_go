@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"time"
 
+	"contentserver/internal/documentstore"
 	"contentserver/internal/domain"
 	"contentserver/internal/ecode"
 	"contentserver/internal/respository"
@@ -38,7 +39,7 @@ func (l *GetPostLogic) GetPost(req *types.GetPostRequest) (*types.GetPostData, e
 		return nil, err
 	}
 	return readPublishedPost(l.ctx, respository.NewPostRepository(), l.svcCtx.DB, postID,
-		supplementLookupTimeout(l.svcCtx.Config.PostSupplementLookupTimeoutMs))
+		supplementLookupTimeout(l.svcCtx.Config.PostSupplementLookupTimeoutMs), l.svcCtx.Documents)
 }
 
 const defaultSupplementLookupTimeout = 200 * time.Millisecond
@@ -50,7 +51,7 @@ func supplementLookupTimeout(milliseconds int64) time.Duration {
 	return time.Duration(milliseconds) * time.Millisecond
 }
 
-func readPublishedPost(ctx context.Context, queries respository.PostReadQueries, conn sqlx.SqlConn, postID domain.PostID, supplementTimeout time.Duration) (*types.GetPostData, error) {
+func readPublishedPost(ctx context.Context, queries respository.PostReadQueries, conn sqlx.SqlConn, postID domain.PostID, supplementTimeout time.Duration, store documentstore.Store) (*types.GetPostData, error) {
 	post, err := queries.FindPost(ctx, conn, postID)
 	if err != nil {
 		return nil, err
@@ -66,10 +67,11 @@ func readPublishedPost(ctx context.Context, queries respository.PostReadQueries,
 	if !revision.BelongsTo(postID) || revision.RevisionId != revisionID {
 		return nil, fmt.Errorf("revision %s does not belong to post %s", revisionID, postID)
 	}
-	data, err := publishedPostData(post, revision)
+	document, err := loadPostDocument(ctx, store, revision.DocumentID)
 	if err != nil {
 		return nil, err
 	}
+	data := publishedPostData(post, revision, document)
 
 	// These reads are optional. One shared deadline bounds the total extra
 	// latency after the immutable text has been loaded.
@@ -99,10 +101,7 @@ func readPublishedPost(ctx context.Context, queries respository.PostReadQueries,
 	return data, nil
 }
 
-func publishedPostData(post *domain.Post, revision *domain.PostRevision) (*types.GetPostData, error) {
-	if post == nil || revision == nil {
-		return nil, fmt.Errorf("published post data is incomplete")
-	}
+func publishedPostData(post *domain.Post, revision *domain.PostRevision, document json.RawMessage) *types.GetPostData {
 	cover := types.CoverView{}
 	if revision.Cover != nil {
 		cover.AssetId = revision.Cover.AssetID.String()
@@ -115,8 +114,8 @@ func publishedPostData(post *domain.Post, revision *domain.PostRevision) (*types
 		Status: "published", Visibility: "public", RevisionId: revision.RevisionId.String(),
 		RevisionNumber: revision.RevisionNumber, Title: revision.Title, Summary: revision.Summary,
 		HasCover: revision.Cover != nil, Cover: cover,
-		Document: json.RawMessage(revision.Document), Tags: []types.PostTag{}, TagsStatus: "unavailable",
+		Document: document, Tags: []types.PostTag{}, TagsStatus: "unavailable",
 		StatsStatus: "unavailable", PostVersion: post.Version,
 		PublishedAt: revision.PublishedAt.Format(time.RFC3339Nano),
-	}, nil
+	}
 }

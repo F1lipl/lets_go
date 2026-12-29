@@ -25,27 +25,6 @@ func (card PostCard) IsPublic() bool {
 	return card.Visibility == VisibilityPublic && card.AvailabilityStatus == AvailabilityNormal
 }
 
-type CreatorPostSummary struct {
-	Post                  *Post
-	Title                 string
-	Summary               string
-	Cover                 *Cover
-	DraftVersion          uint64
-	PublishedDraftVersion uint64
-	DraftUpdatedAt        time.Time
-}
-
-func (item CreatorPostSummary) HasUnpublishedChanges() bool {
-	return item.Post.PublishedRevisionID == nil || item.DraftVersion != item.PublishedDraftVersion
-}
-
-func (item CreatorPostSummary) LastUpdatedAt() time.Time {
-	if item.Post.UpdatedAt.After(item.DraftUpdatedAt) {
-		return item.Post.UpdatedAt
-	}
-	return item.DraftUpdatedAt
-}
-
 type PublishedAsset struct {
 	ID       AssetID
 	MimeType string
@@ -64,9 +43,7 @@ type PostCounts struct {
 	Comments  uint64
 }
 
-// CanReadDraft permits an author to reopen a draft, including the editable
-// draft of an already published post. Public visibility does not expose drafts.
-func (post *Post) CanReadDraft(actorID UserID) error {
+func (post *Post) CanManage(actorID UserID) error {
 	if post == nil {
 		return ErrPostNotFound
 	}
@@ -79,7 +56,7 @@ func (post *Post) CanReadDraft(actorID UserID) error {
 	if post.LifecycleStatus == LifecycleDeleted || post.DeletedAt != nil {
 		return ErrPostAlreadyDeleted
 	}
-	if post.LifecycleStatus != LifecycleDraft && post.LifecycleStatus != LifecyclePublished {
+	if post.LifecycleStatus != LifecyclePublished {
 		return ErrPostOperationNotAllowed
 	}
 	return nil

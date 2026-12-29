@@ -28,6 +28,7 @@ func TestPostDeleteRules(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			post, err := NewPost(author, VisibilityPublic)
+			post.LifecycleStatus, post.Version = LifecyclePublished, 1
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -45,8 +46,9 @@ func TestPostDeleteRules(t *testing.T) {
 		})
 	}
 
-	for _, status := range []LifecycleStatus{LifecycleDraft, LifecyclePublished} {
+	for _, status := range []LifecycleStatus{LifecyclePublished} {
 		post, err := NewPost(author, VisibilityPublic)
+		post.LifecycleStatus, post.Version = LifecyclePublished, 1
 		if err != nil {
 			t.Fatal(err)
 		}

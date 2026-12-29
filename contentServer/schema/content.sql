@@ -3,9 +3,9 @@ CREATE DATABASE IF NOT EXISTS `content_server`
 USE `content_server`;
 
 CREATE TABLE IF NOT EXISTS `post` (
-  `post_id` CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
-  `author_id` CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
-  `lifecycle_status` TINYINT UNSIGNED NOT NULL COMMENT '1 draft, 2 publishing, 3 published, 4 deleted',
+  `post_id` BINARY(16) NOT NULL,
+  `author_id` BINARY(16) NOT NULL,
+  `lifecycle_status` TINYINT UNSIGNED NOT NULL COMMENT '3 published, 4 deleted',
   `visibility` TINYINT UNSIGNED NOT NULL COMMENT '1 public, 2 followers, 3 private',
   `availability_status` TINYINT UNSIGNED NOT NULL DEFAULT 1 COMMENT '1 normal, 2 pending, 3 hidden',
   `published_revision_id` CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NULL,
@@ -20,7 +20,7 @@ CREATE TABLE IF NOT EXISTS `post` (
   KEY `idx_post_author_updated` (`author_id`, `lifecycle_status`, `updated_at`, `post_id`),
   KEY `idx_post_author_created` (`author_id`, `created_at`, `post_id`),
   KEY `idx_post_feed_status` (`lifecycle_status`, `visibility`, `availability_status`, `last_published_at`, `post_id`),
-  CONSTRAINT `chk_post_lifecycle_status` CHECK (`lifecycle_status` BETWEEN 1 AND 4),
+  CONSTRAINT `chk_post_published_state` CHECK (`lifecycle_status` IN (3,4)),
   CONSTRAINT `chk_post_visibility` CHECK (`visibility` BETWEEN 1 AND 3),
   CONSTRAINT `chk_post_availability_status` CHECK (`availability_status` BETWEEN 1 AND 3)
 ) ENGINE=InnoDB;
@@ -83,7 +83,11 @@ CREATE TABLE IF NOT EXISTS `tag` (
 ) ENGINE=InnoDB;
 
 CREATE TABLE IF NOT EXISTS `post_draft` (
-  `post_id` CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  `draft_id` BINARY(16) NOT NULL,
+  `author_id` BINARY(16) NOT NULL,
+  `post_id` BINARY(16) NULL,
+  `base_revision_id` CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NULL,
+  `visibility` TINYINT UNSIGNED NOT NULL,
   `draft_version` BIGINT UNSIGNED NOT NULL DEFAULT 1,
   `title` VARCHAR(120) NOT NULL DEFAULT '',
   `summary` VARCHAR(500) NOT NULL DEFAULT '',
@@ -91,25 +95,31 @@ CREATE TABLE IF NOT EXISTS `post_draft` (
   `cover_focus_x` DECIMAL(6,5) NULL,
   `cover_focus_y` DECIMAL(6,5) NULL,
   `cover_crop_style` VARCHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT '',
-  `document_schema_version` INT UNSIGNED NOT NULL,
-  `document_json` JSON NOT NULL,
+  `document_id` CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
   `tag_names_json` JSON NOT NULL,
-  `plain_text` MEDIUMTEXT NOT NULL,
   `block_count` INT UNSIGNED NOT NULL DEFAULT 0,
   `image_count` INT UNSIGNED NOT NULL DEFAULT 0,
   `created_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
   `updated_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
-  PRIMARY KEY (`post_id`),
+  PRIMARY KEY (`draft_id`),
+  UNIQUE KEY `uk_draft_post` (`post_id`),
+  KEY `idx_draft_author_updated` (`author_id`, `updated_at`, `draft_id`),
+  CONSTRAINT `chk_draft_origin` CHECK ((`post_id` IS NULL) = (`base_revision_id` IS NULL)),
+  CONSTRAINT `chk_draft_visibility` CHECK (`visibility` BETWEEN 1 AND 3),
+  KEY `idx_post_draft_document_id` (`document_id`),
   CONSTRAINT `fk_post_draft_post` FOREIGN KEY (`post_id`) REFERENCES `post` (`post_id`),
   CONSTRAINT `fk_post_draft_cover` FOREIGN KEY (`cover_asset_id`) REFERENCES `media_asset` (`asset_id`),
+  CONSTRAINT `chk_post_draft_document_id` CHECK (REGEXP_LIKE(`document_id`, '^[0-9a-f]{64}$', 'c')),
   CONSTRAINT `chk_post_draft_focus_x` CHECK (`cover_focus_x` IS NULL OR (`cover_focus_x` BETWEEN 0 AND 1)),
   CONSTRAINT `chk_post_draft_focus_y` CHECK (`cover_focus_y` IS NULL OR (`cover_focus_y` BETWEEN 0 AND 1))
 ) ENGINE=InnoDB;
 
 CREATE TABLE IF NOT EXISTS `post_revision` (
   `revision_id` CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
-  `post_id` CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  `post_id` BINARY(16) NOT NULL,
   `revision_number` BIGINT UNSIGNED NOT NULL,
+  `source_draft_id` BINARY(16) NULL,
+  `published_post_version` BIGINT UNSIGNED NULL,
   `source_draft_version` BIGINT UNSIGNED NOT NULL,
   `title` VARCHAR(120) NOT NULL,
   `summary` VARCHAR(500) NOT NULL DEFAULT '',
@@ -117,17 +127,18 @@ CREATE TABLE IF NOT EXISTS `post_revision` (
   `cover_focus_x` DECIMAL(6,5) NULL,
   `cover_focus_y` DECIMAL(6,5) NULL,
   `cover_crop_style` VARCHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT '',
-  `document_schema_version` INT UNSIGNED NOT NULL,
-  `document_json` JSON NOT NULL,
-  `plain_text` MEDIUMTEXT NOT NULL,
+  `document_id` CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
   `block_count` INT UNSIGNED NOT NULL DEFAULT 0,
   `image_count` INT UNSIGNED NOT NULL DEFAULT 0,
   `published_at` DATETIME(3) NOT NULL,
   PRIMARY KEY (`revision_id`),
+  UNIQUE KEY `uk_revision_draft` (`source_draft_id`),
   UNIQUE KEY `uk_post_revision_number` (`post_id`, `revision_number`),
   KEY `idx_post_revision_published` (`post_id`, `published_at`),
+  KEY `idx_post_revision_document_id` (`document_id`),
   CONSTRAINT `fk_post_revision_post` FOREIGN KEY (`post_id`) REFERENCES `post` (`post_id`),
   CONSTRAINT `fk_post_revision_cover` FOREIGN KEY (`cover_asset_id`) REFERENCES `media_asset` (`asset_id`),
+  CONSTRAINT `chk_post_revision_document_id` CHECK (REGEXP_LIKE(`document_id`, '^[0-9a-f]{64}$', 'c')),
   CONSTRAINT `chk_post_revision_focus_x` CHECK (`cover_focus_x` IS NULL OR (`cover_focus_x` BETWEEN 0 AND 1)),
   CONSTRAINT `chk_post_revision_focus_y` CHECK (`cover_focus_y` IS NULL OR (`cover_focus_y` BETWEEN 0 AND 1))
 ) ENGINE=InnoDB;
@@ -147,9 +158,9 @@ CREATE TABLE IF NOT EXISTS `post_revision_tag` (
 ) ENGINE=InnoDB;
 
 CREATE TABLE IF NOT EXISTS `post_card_projection` (
-  `post_id` CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  `post_id` BINARY(16) NOT NULL,
   `revision_id` CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
-  `author_id` CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  `author_id` BINARY(16) NOT NULL,
   `title` VARCHAR(120) NOT NULL,
   `summary` VARCHAR(500) NOT NULL DEFAULT '',
   `cover_asset_id` CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NULL,
@@ -165,7 +176,7 @@ CREATE TABLE IF NOT EXISTS `post_card_projection` (
 ) ENGINE=InnoDB;
 
 CREATE TABLE IF NOT EXISTS `post_stats` (
-  `post_id` CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  `post_id` BINARY(16) NOT NULL,
   `like_count` BIGINT UNSIGNED NOT NULL DEFAULT 0,
   `favorite_count` BIGINT UNSIGNED NOT NULL DEFAULT 0,
   `comment_count` BIGINT UNSIGNED NOT NULL DEFAULT 0,
@@ -197,7 +208,7 @@ CREATE TABLE IF NOT EXISTS `content_asset_ref` (
   KEY `idx_content_asset_ref_asset` (`asset_id`, `owner_type`, `owner_id`),
   CONSTRAINT `chk_content_asset_owner_type` CHECK (`owner_type` BETWEEN 1 AND 2),
   CONSTRAINT `chk_content_asset_usage_type` CHECK (`usage_type` BETWEEN 1 AND 2)
-) ENGINE=InnoDB COMMENT='Rebuildable projection extracted from document_json';
+) ENGINE=InnoDB COMMENT='Rebuildable projection extracted from the stored document';
 
 CREATE TABLE IF NOT EXISTS `outbox_event` (
   `event_id` CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,

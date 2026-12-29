@@ -1,9 +1,6 @@
 package domain
 
-import (
-	"strings"
-	"time"
-)
+import "time"
 
 type Cover struct {
 	AssetID   AssetID
@@ -52,19 +49,22 @@ type DraftAssetRef struct {
 }
 
 type PostDraft struct {
-	PostID PostID
+	DraftID    DraftID
+	AuthorID   UserID
+	Visibility Visibility
+	// Both IDs are zero for a new, unpublished draft.
+	PostID         PostID
+	BaseRevisionID RevisionID
 
 	Title   string
 	Summary string
 	Cover   *Cover
 
-	Document              string
-	DocumentSchemaVersion uint64
-	PlainText             string
-	BlockCount            uint64
-	ImageCount            uint64
-	TagNames              []string
-	AssetRefs             []DraftAssetRef // Transient index entries, derived when accepting new content.
+	DocumentID string
+	BlockCount uint64
+	ImageCount uint64
+	TagNames   []string
+	AssetRefs  []DraftAssetRef // Transient index entries, derived when accepting new content.
 
 	Version uint64
 
@@ -72,28 +72,68 @@ type PostDraft struct {
 	UpdatedAt time.Time
 }
 
-func CreateNewPostDraft(id PostID, content *DraftContent, now time.Time) (*PostDraft, error) {
-	if id.IsZero() {
-		return nil, ErrInvalidPostID
+func CreateNewPostDraft(author UserID, visibility Visibility, content *DraftContent, now time.Time) (*PostDraft, error) {
+	if author.IsZero() {
+		return nil, ErrInvalidUserID
 	}
-	if content == nil {
+	if !visibility.Valid() {
+		return nil, ErrInvalidVisibility
+	}
+	id, err := NewDraftID()
+	if err != nil {
+		return nil, err
+	}
+	draft := &PostDraft{DraftID: id, AuthorID: author, Visibility: visibility, CreatedAt: now}
+	return draft.withContent(content, now)
+}
+
+func (draft *PostDraft) CheckVersion(actor UserID, expected uint64) error {
+	if actor.IsZero() {
+		return ErrInvalidUserID
+	}
+	if draft.AuthorID != actor {
+		return ErrPostOperationNotAllowed
+	}
+	if expected == 0 {
+		return ErrInvalidVersion
+	}
+	if expected != draft.Version {
+		return ErrDraftVersionConflict
+	}
+	return nil
+}
+
+func (draft *PostDraft) Replace(actor UserID, expected uint64, content *DraftContent, now time.Time) (*PostDraft, error) {
+	if err := draft.CheckVersion(actor, expected); err != nil {
+		return nil, err
+	}
+	if draft.Version == ^uint64(0) {
+		return nil, ErrInvalidVersion
+	}
+	return draft.withContent(content, now)
+}
+
+func (draft *PostDraft) withContent(content *DraftContent, now time.Time) (*PostDraft, error) {
+	if content == nil || !ValidDocumentID(content.DocumentID) {
 		return nil, ErrDraftContentInvalid
 	}
 	return &PostDraft{
-		PostID:                id,
-		Title:                 content.Title,
-		Summary:               content.Summary,
-		Cover:                 cloneCover(content.Cover),
-		Document:              content.Document,
-		DocumentSchemaVersion: content.DocumentSchemaVersion,
-		PlainText:             content.PlainText,
-		BlockCount:            content.BlockCount,
-		ImageCount:            content.ImageCount,
-		TagNames:              append(make([]string, 0, len(content.TagNames)), content.TagNames...),
-		AssetRefs:             append([]DraftAssetRef(nil), content.AssetRefs...),
-		Version:               1,
-		CreatedAt:             now,
-		UpdatedAt:             now,
+		DraftID:        draft.DraftID,
+		AuthorID:       draft.AuthorID,
+		Visibility:     draft.Visibility,
+		PostID:         draft.PostID,
+		BaseRevisionID: draft.BaseRevisionID,
+		Title:          content.Title,
+		Summary:        content.Summary,
+		Cover:          cloneCover(content.Cover),
+		DocumentID:     content.DocumentID,
+		BlockCount:     content.BlockCount,
+		ImageCount:     content.ImageCount,
+		TagNames:       append(make([]string, 0, len(content.TagNames)), content.TagNames...),
+		AssetRefs:      append([]DraftAssetRef(nil), content.AssetRefs...),
+		Version:        draft.Version + 1,
+		CreatedAt:      draft.CreatedAt,
+		UpdatedAt:      now,
 	}, nil
 }
 
@@ -105,7 +145,7 @@ func (draft *PostDraft) ValidateForPublish() error {
 	if draft.Cover == nil || draft.Cover.AssetID.IsZero() {
 		return ErrDraftContentInvalid
 	}
-	if strings.TrimSpace(draft.Document) == "" || draft.DocumentSchemaVersion == 0 {
+	if !ValidDocumentID(draft.DocumentID) {
 		return ErrDraftContentInvalid
 	}
 	return nil

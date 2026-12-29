@@ -52,8 +52,8 @@ func TestDeletePostMySQL(t *testing.T) {
 		cleanupCtx, done := context.WithTimeout(context.Background(), 10*time.Second)
 		defer done()
 		for _, query := range []string{
-			"DELETE FROM post_card_projection WHERE post_id=?",
-			"DELETE FROM post WHERE post_id=?",
+			"DELETE FROM post_card_projection WHERE post_id=UUID_TO_BIN(?)",
+			"DELETE FROM post WHERE post_id=UUID_TO_BIN(?)",
 		} {
 			if _, err := conn.ExecCtx(cleanupCtx, query, postID); err != nil {
 				t.Errorf("fixture cleanup: %v", err)

@@ -12,24 +12,31 @@ func TestPublishSnapshotAndRules(t *testing.T) {
 	author, _ := ParseUserID(uuid.NewString())
 	post, _ := NewPost(author, VisibilityPublic)
 	asset, _ := NewAssetID()
-	draft := &PostDraft{PostID: post.PostID, Version: 3, Cover: &Cover{AssetID: asset}, Document: `{"blocks":[]}`, DocumentSchemaVersion: 1}
+	draftID, _ := NewDraftID()
+	draft := &PostDraft{DraftID: draftID, AuthorID: author, Version: 3, Cover: &Cover{AssetID: asset}, DocumentID: DocumentIDFor(`{"blocks":[]}`)}
 	id, _ := NewRevisionID()
 	now := time.Now()
 	revision, err := post.Publish(author, draft, id, now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if post.Version != 2 || post.RevisionSequence != 1 || revision.SourceDraftVersion != 3 || post.LifecycleStatus != LifecyclePublished {
+	if post.Version != 1 || post.RevisionSequence != 1 || revision.SourceDraftVersion != 3 || post.LifecycleStatus != LifecyclePublished {
 		t.Fatal("incorrect publication state")
 	}
 	draft.Cover.FocusX = 0.75
-	draft.Document = "changed"
-	if revision.Cover.FocusX != 0 || revision.Document != "{\"blocks\":[]}" {
+	draft.DocumentID = DocumentIDFor(`{"blocks":[{}]}`)
+	if revision.Cover.FocusX != 0 || revision.DocumentID != DocumentIDFor(`{"blocks":[]}`) {
 		t.Fatal("snapshot changed with draft")
 	}
 	first := *post.FirstPublishedAt
 	secondID, _ := NewRevisionID()
-	draft.Document = "{\"blocks\":[]}"
+	draft.DocumentID = DocumentIDFor(`{"blocks":[]}`)
+	draft.PostID = post.PostID
+	draft.BaseRevisionID = secondID
+	if _, err := post.Publish(author, draft, secondID, now); !errors.Is(err, ErrPostVersionConflict) {
+		t.Fatalf("stale base: %v", err)
+	}
+	draft.BaseRevisionID = id
 	second, err := post.Publish(author, draft, secondID, now.Add(time.Hour))
 	if err != nil {
 		t.Fatal(err)

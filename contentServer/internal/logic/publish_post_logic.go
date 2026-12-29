@@ -4,13 +4,13 @@
 package logic
 
 import (
-	"contentserver/internal/domain"
-	"contentserver/internal/respository"
 	"context"
 	"time"
 
+	"contentserver/internal/domain"
 	"contentserver/internal/ecode"
 	"contentserver/internal/identity"
+	"contentserver/internal/respository"
 	"contentserver/internal/svc"
 	"contentserver/internal/types"
 
@@ -43,35 +43,18 @@ func (l *PublishPostLogic) PublishPost(req *types.PublishPostRequest) (*types.Pu
 	if err != nil {
 		return nil, err
 	}
-	postID, err := domain.ParsePostID(req.PostId)
+	id, err := domain.ParseDraftID(req.DraftId)
 	if err != nil {
 		return nil, err
 	}
-	if req.ExpectedPostVersion == 0 || req.ExpectedDraftVersion == 0 {
+	if req.ExpectedDraftVersion == 0 {
 		return nil, domain.ErrInvalidVersion
 	}
-	revisionID, err := domain.NewRevisionID()
+	result, err := respository.NewPostRepository().PublishPost(l.ctx, l.svcCtx.DB, id, actorID, req.ExpectedPostVersion, req.ExpectedDraftVersion)
 	if err != nil {
 		return nil, err
 	}
-	repo := respository.NewPostRepository()
-	result, err := repo.PublishPost(l.ctx, l.svcCtx.DB, postID,
-		func(post *domain.Post, draft *domain.PostDraft) (*domain.PostRevision, error) {
-			if post.AuthorID != actorID {
-				return nil, domain.ErrPostOperationNotAllowed
-			}
-			if post.Version != req.ExpectedPostVersion {
-				return nil, domain.ErrPostVersionConflict
-			}
-			if draft.Version != req.ExpectedDraftVersion {
-				return nil, domain.ErrDraftVersionConflict
-			}
-			return post.Publish(actorID, draft, revisionID, time.Now().UTC().Truncate(time.Millisecond))
-		})
-	if err != nil {
-		return nil, err
-	}
-	if l.svcCtx.OutboxNotifier != nil {
+	if !result.Replayed && l.svcCtx.OutboxNotifier != nil {
 		l.svcCtx.OutboxNotifier.NotifyOutboxCommitted()
 	}
 	logCommittedPostOperation(l.ctx, "publish_post", result.PostID.String(), actorID.String(),
@@ -81,6 +64,6 @@ func (l *PublishPostLogic) PublishPost(req *types.PublishPostRequest) (*types.Pu
 	return &types.PublishPostData{
 		PostId: result.PostID.String(), RevisionId: result.RevisionID.String(),
 		RevisionNumber: result.RevisionNumber, PostVersion: result.PostVersion,
-		Status: "published", PublishedAt: result.PublishedAt.Format(time.RFC3339Nano),
+		Status: "published", PublishedAt: result.PublishedAt.UTC().Format(time.RFC3339Nano),
 	}, nil
 }

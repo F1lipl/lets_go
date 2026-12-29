@@ -34,38 +34,38 @@ func TestPostCurrentPublicRevision(t *testing.T) {
 		t.Fatalf("deleted post: %v", err)
 	}
 	draft := base
-	draft.LifecycleStatus = LifecycleDraft
+	draft.LifecycleStatus = LifecyclePublishing
 	if _, err := draft.CurrentPublicRevision(); !errors.Is(err, ErrPostNotPublished) {
 		t.Fatalf("draft post: %v", err)
 	}
 }
 
-func TestAuthorCanReadDraftIndependentOfPublicVisibility(t *testing.T) {
+func TestAuthorCanManageIndependentOfPublicVisibility(t *testing.T) {
 	author, _ := ParseUserID(uuid.NewString())
 	other, _ := ParseUserID(uuid.NewString())
 	post, err := NewPost(author, VisibilityPrivate)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, status := range []LifecycleStatus{LifecycleDraft, LifecyclePublished} {
+	for _, status := range []LifecycleStatus{LifecyclePublished} {
 		post.LifecycleStatus = status
 		post.AvailabilityStatus = AvailabilityHidden
-		if err := post.CanReadDraft(author); err != nil {
+		if err := post.CanManage(author); err != nil {
 			t.Fatalf("author reading status %v: %v", status, err)
 		}
 	}
 	post.Visibility = VisibilityPublic
-	if err := post.CanReadDraft(other); !errors.Is(err, ErrPostOperationNotAllowed) {
+	if err := post.CanManage(other); !errors.Is(err, ErrPostOperationNotAllowed) {
 		t.Fatalf("different author reading public post draft: %v", err)
 	}
 	post.LifecycleStatus = LifecycleDeleted
-	if err := post.CanReadDraft(author); !errors.Is(err, ErrPostAlreadyDeleted) {
+	if err := post.CanManage(author); !errors.Is(err, ErrPostAlreadyDeleted) {
 		t.Fatalf("deleted draft: %v", err)
 	}
 	post.LifecycleStatus = LifecyclePublished
 	now := time.Now()
 	post.DeletedAt = &now
-	if err := post.CanReadDraft(author); !errors.Is(err, ErrPostAlreadyDeleted) {
+	if err := post.CanManage(author); !errors.Is(err, ErrPostAlreadyDeleted) {
 		t.Fatalf("draft with deletion timestamp: %v", err)
 	}
 }

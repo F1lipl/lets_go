@@ -27,6 +27,7 @@ func TestPostChangeVisibilityChecksVersionAndLifecycle(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			post, err := NewPost(author, VisibilityPublic)
+			post.LifecycleStatus, post.Version = LifecyclePublished, 1
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -42,6 +43,7 @@ func TestPostChangeVisibilityChecksVersionAndLifecycle(t *testing.T) {
 		})
 	}
 	post, err := NewPost(author, VisibilityPublic)
+	post.LifecycleStatus, post.Version = LifecyclePublished, 1
 	if err != nil {
 		t.Fatal(err)
 	}

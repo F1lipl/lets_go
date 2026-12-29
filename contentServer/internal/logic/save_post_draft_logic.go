@@ -43,7 +43,7 @@ func (l *SavePostDraftLogic) SavePostDraft(req *types.SavePostDraftRequest) (*ty
 	if err != nil {
 		return nil, err
 	}
-	postID, err := domain.ParsePostID(req.PostId)
+	id, err := domain.ParseDraftID(req.DraftId)
 	if err != nil {
 		return nil, err
 	}
@@ -54,18 +54,29 @@ func (l *SavePostDraftLogic) SavePostDraft(req *types.SavePostDraftRequest) (*ty
 	if err != nil {
 		return nil, err
 	}
-	saved, err := respository.NewPostRepository().SavePostDraft(l.ctx, l.svcCtx.DB, postID,
-		func(post *domain.Post, currentVersion uint64) (*domain.PostDraft, error) {
-			return post.ReplaceDraft(actorID, currentVersion, req.ExpectedDraftVersion, content,
-				time.Now().UTC().Truncate(time.Millisecond))
-		})
+	repo := respository.NewDraftRepository()
+	current, err := repo.FindDraft(l.ctx, l.svcCtx.DB, id)
 	if err != nil {
 		return nil, err
 	}
-	logCommittedPostOperation(l.ctx, "save_post_draft", saved.PostID.String(), actorID.String(),
-		logx.Field("draftVersion", saved.Version))
-	return &types.SavePostDraftData{
-		PostId: saved.PostID.String(), DraftVersion: saved.Version,
-		UpdatedAt: saved.UpdatedAt.Format(time.RFC3339Nano),
-	}, nil
+	draft, err := current.Replace(actorID, req.ExpectedDraftVersion, content, time.Now())
+	if err != nil {
+		return nil, err
+	}
+	if req.Visibility != "" {
+		if !draft.PostID.IsZero() {
+			return nil, domain.ErrInvalidVisibility
+		}
+		draft.Visibility, err = domain.ParseVisibility(req.Visibility)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if err := storeDraftDocument(l.ctx, l.svcCtx.Documents, content); err != nil {
+		return nil, err
+	}
+	if err := repo.SavePostDraft(l.ctx, l.svcCtx.DB, draft); err != nil {
+		return nil, err
+	}
+	return &types.SavePostDraftData{DraftId: id.String(), DraftVersion: draft.Version, UpdatedAt: draft.UpdatedAt.Format(time.RFC3339Nano)}, nil
 }

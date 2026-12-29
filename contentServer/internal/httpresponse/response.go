@@ -100,6 +100,8 @@ func codeFromError(err error) ecode.Code {
 	case errors.Is(err, domain.ErrInvalidPost),
 		errors.Is(err, domain.ErrDraftPostMismatch):
 		return ecode.InvalidRequest
+	case errors.Is(err, domain.ErrInvalidDraftID):
+		return ecode.InvalidDraftID
 	case errors.Is(err, domain.ErrInvalidPostID):
 		return ecode.InvalidPostID
 	case errors.Is(err, domain.ErrInvalidUserID):

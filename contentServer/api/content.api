@@ -64,7 +64,7 @@ type PostTag {
 	Name string `json:"name"`
 }
 
-type CreatePostRequest {
+type CreateDraftRequest {
 	Visibility string       `json:"visibility"`
 	Title      string       `json:"title,optional"`
 	Summary    string       `json:"summary,optional"`
@@ -73,33 +73,55 @@ type CreatePostRequest {
 	TagNames   []string     `json:"tagNames,optional"`
 }
 
-type CreatePostData {
-	PostId       string `json:"postId"`
+type CreateDraftData {
+	DraftId      string `json:"draftId"`
 	Status       string `json:"status"`
-	PostVersion  uint64 `json:"postVersion"`
 	DraftVersion uint64 `json:"draftVersion"`
 	CreatedAt    string `json:"createdAt"`
 }
 
-type CreatePostResponse {
-	ErrorCode int            `json:"errorCode"`
-	Message   string         `json:"message"`
-	Data      CreatePostData `json:"data,omitempty"`
-	RequestId string         `json:"requestId,omitempty"`
+type CreateDraftResponse {
+	ErrorCode int             `json:"errorCode"`
+	Message   string          `json:"message"`
+	Data      CreateDraftData `json:"data,omitempty"`
+	RequestId string          `json:"requestId,omitempty"`
+}
+
+type EditPostRequest {
+	PostId              string `path:"postId"`
+	ExpectedPostVersion uint64 `json:"expectedPostVersion"`
+}
+
+type DiscardDraftRequest {
+	DraftId              string `path:"draftId"`
+	ExpectedDraftVersion uint64 `form:"expectedDraftVersion"`
+}
+
+type DiscardDraftData {
+	DraftId string `json:"draftId"`
+}
+
+type DiscardDraftResponse {
+	ErrorCode int              `json:"errorCode"`
+	Message   string           `json:"message"`
+	Data      DiscardDraftData `json:"data,omitempty"`
+	RequestId string           `json:"requestId,omitempty"`
 }
 
 type GetPostDraftRequest {
-	PostId string `path:"postId"`
+	DraftId string `path:"draftId"`
 }
 
 type GetPostDraftData {
-	PostId     string    `json:"postId"`
-	Status     string    `json:"status"`
-	Visibility string    `json:"visibility"`
-	Title      string    `json:"title"`
-	Summary    string    `json:"summary"`
-	HasCover   bool      `json:"hasCover"`
-	Cover      CoverView `json:"cover"`
+	DraftId        string    `json:"draftId"`
+	BaseRevisionId string    `json:"baseRevisionId,optional"`
+	PostId         string    `json:"postId"`
+	Status         string    `json:"status"`
+	Visibility     string    `json:"visibility"`
+	Title          string    `json:"title"`
+	Summary        string    `json:"summary"`
+	HasCover       bool      `json:"hasCover"`
+	Cover          CoverView `json:"cover"`
 	// JSON object using the PostDocument schema; asset IDs are resolved separately.
 	Document     interface{} `json:"document"`
 	TagNames     []string    `json:"tagNames"`
@@ -116,18 +138,20 @@ type GetPostDraftResponse {
 }
 
 type SavePostDraftRequest {
-	PostId string `path:"postId"`
+	DraftId string `path:"draftId"`
 	// PUT replaces the entire draft. A retry with an old version conflicts.
-	ExpectedDraftVersion uint64       `json:"expectedDraftVersion"`
-	Title                string       `json:"title,optional"`
-	Summary              string       `json:"summary,optional"`
-	Cover                CoverInput   `json:"cover,optional"`
-	Document             PostDocument `json:"document"`
-	TagNames             []string     `json:"tagNames,optional"`
+	ExpectedDraftVersion uint64 `json:"expectedDraftVersion"`
+	// Applies to standalone drafts only.
+	Visibility string       `json:"visibility,optional"`
+	Title      string       `json:"title,optional"`
+	Summary    string       `json:"summary,optional"`
+	Cover      CoverInput   `json:"cover,optional"`
+	Document   PostDocument `json:"document"`
+	TagNames   []string     `json:"tagNames,optional"`
 }
 
 type SavePostDraftData {
-	PostId       string `json:"postId"`
+	DraftId      string `json:"draftId"`
 	DraftVersion uint64 `json:"draftVersion"`
 	UpdatedAt    string `json:"updatedAt"`
 }
@@ -140,8 +164,8 @@ type SavePostDraftResponse {
 }
 
 type PublishPostRequest {
-	PostId               string `path:"postId"`
-	ExpectedPostVersion  uint64 `json:"expectedPostVersion"`
+	DraftId              string `path:"draftId"`
+	ExpectedPostVersion  uint64 `json:"expectedPostVersion,optional"`
 	ExpectedDraftVersion uint64 `json:"expectedDraftVersion"`
 }
 
@@ -274,13 +298,14 @@ type ListPostsResponse {
 }
 
 type ListMyPostsRequest {
-	// Newest Post creation first. Editing a draft does not move the pagination key.
+	// Default: published posts by creation time. status=draft: drafts by update time.
 	Cursor string `form:"cursor,optional"`
 	Limit  int64  `form:"limit,default=20,range=[1:30]"`
 	Status string `form:"status,optional"`
 }
 
 type CreatorPostCard {
+	DraftId               string    `json:"draftId,optional"`
 	PostId                string    `json:"postId"`
 	Title                 string    `json:"title"`
 	Summary               string    `json:"summary"`
@@ -418,8 +443,8 @@ service content-api {
 	jwt:    Auth
 )
 service content-api {
-	@handler CreatePost
-	post /posts (CreatePostRequest) returns (CreatePostResponse)
+	@handler CreateDraft
+	post /drafts (CreateDraftRequest) returns (CreateDraftResponse)
 
 	@handler BatchGetPostCards
 	post /post-cards/batch (BatchGetPostCardsRequest) returns (BatchGetPostCardsResponse)
@@ -436,14 +461,20 @@ service content-api {
 	@handler ListMyPosts
 	get /me/posts (ListMyPostsRequest) returns (ListMyPostsResponse)
 
+	@handler EditPost
+	post /posts/:postId/draft (EditPostRequest) returns (CreateDraftResponse)
+
+	@handler DiscardDraft
+	delete /drafts/:draftId (DiscardDraftRequest) returns (DiscardDraftResponse)
+
 	@handler GetPostDraft
-	get /posts/:postId/draft (GetPostDraftRequest) returns (GetPostDraftResponse)
+	get /drafts/:draftId (GetPostDraftRequest) returns (GetPostDraftResponse)
 
 	@handler SavePostDraft
-	put /posts/:postId/draft (SavePostDraftRequest) returns (SavePostDraftResponse)
+	put /drafts/:draftId (SavePostDraftRequest) returns (SavePostDraftResponse)
 
 	@handler PublishPost
-	post /posts/:postId/publish (PublishPostRequest) returns (PublishPostResponse)
+	post /drafts/:draftId/publish (PublishPostRequest) returns (PublishPostResponse)
 
 	@handler ChangePostVisibility
 	put /posts/:postId/visibility (ChangePostVisibilityRequest) returns (ChangePostVisibilityResponse)

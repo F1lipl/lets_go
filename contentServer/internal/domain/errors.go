@@ -13,6 +13,7 @@ var (
 	ErrPublishNotAllowed       = errors.New("publish not allowed")
 	ErrInvalidPost             = errors.New("invalid post")
 	ErrDraftPostMismatch       = errors.New("post draft does not belong to post")
+	ErrInvalidDraftID          = errors.New("invalid draft id")
 	ErrInvalidPostID           = errors.New("invalid post id")
 	ErrInvalidUserID           = errors.New("invalid user id")
 	ErrInvalidRevisionID       = errors.New("invalid revision id")

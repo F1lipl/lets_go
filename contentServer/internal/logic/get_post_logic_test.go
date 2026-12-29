@@ -15,7 +15,22 @@ import (
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
 )
 
+type testDocumentStore map[string]string
+
+func (s testDocumentStore) Put(_ context.Context, id, document string) error {
+	s[id] = document
+	return nil
+}
+
+func (s testDocumentStore) Get(_ context.Context, id string) (string, error) {
+	if document, ok := s[id]; ok {
+		return document, nil
+	}
+	return "", errors.New("document not found")
+}
+
 type fakePostReadQueries struct {
+	documents      testDocumentStore
 	post           *domain.Post
 	draft          *domain.PostDraft
 	postErr        error
@@ -39,7 +54,7 @@ func (f *fakePostReadQueries) FindPost(context.Context, sqlx.SqlConn, domain.Pos
 	f.postReads++
 	return f.post, f.postErr
 }
-func (f *fakePostReadQueries) FindDraft(context.Context, sqlx.SqlConn, domain.PostID) (*domain.PostDraft, error) {
+func (f *fakePostReadQueries) FindDraft(context.Context, sqlx.SqlConn, domain.DraftID) (*domain.PostDraft, error) {
 	f.draftReads++
 	return f.draft, f.draftErr
 }
@@ -67,13 +82,15 @@ func publishedFixture() (domain.PostID, domain.RevisionID, *fakePostReadQueries)
 	postID, _ := domain.ParsePostID(uuid.NewString())
 	authorID, _ := domain.ParseUserID(uuid.NewString())
 	revisionID, _ := domain.ParseRevisionID(uuid.NewString())
+	body := `{"schemaVersion":1,"blocks":[{"blockId":"b1","text":"hello"}]}`
+	id := domain.DocumentIDFor(body)
 	return postID, revisionID, &fakePostReadQueries{
+		documents: testDocumentStore{id: body},
 		post: &domain.Post{PostID: postID, AuthorID: authorID,
 			LifecycleStatus: domain.LifecyclePublished, Visibility: domain.VisibilityPublic,
 			AvailabilityStatus: domain.AvailabilityNormal, PublishedRevisionID: &revisionID, Version: 3},
 		revision: &domain.PostRevision{PostId: postID, RevisionId: revisionID,
-			Document:              `{"schemaVersion":1,"blocks":[{"blockId":"b1","text":"hello"}]}`,
-			DocumentSchemaVersion: 1, PublishedAt: time.Now().UTC()},
+			DocumentID: id, PublishedAt: time.Now().UTC()},
 	}
 }
 
@@ -81,7 +98,7 @@ func TestReadPublishedPostUsesCurrentRevision(t *testing.T) {
 	postID, revisionID, queries := publishedFixture()
 	queries.tags = []domain.PublishedTag{{ID: "tag", Name: "travel"}}
 	queries.counts = &domain.PostCounts{Likes: 3, Favorites: 2, Comments: 1}
-	data, err := readPublishedPost(context.Background(), queries, nil, postID, time.Second)
+	data, err := readPublishedPost(context.Background(), queries, nil, postID, time.Second, queries.documents)
 	if err != nil || queries.postReads != 1 || queries.revisionReads != 1 || data.RevisionId != revisionID.String() ||
 		data.TagsStatus != "ready" || data.StatsStatus != "ready" || data.LikeCount != 3 || len(data.Tags) != 1 {
 		t.Fatalf("read = %+v, queries = %+v, err = %v", data, queries, err)
@@ -94,11 +111,11 @@ func TestReadPublishedPostUsesCurrentRevision(t *testing.T) {
 	if err := json.Unmarshal(wire, &body); err != nil {
 		t.Fatal(err)
 	}
-	if string(body["document"]) != queries.revision.Document {
+	if string(body["document"]) != queries.documents[queries.revision.DocumentID] {
 		t.Fatalf("document was not embedded as JSON: %s", wire)
 	}
 	queries.post.Visibility = domain.VisibilityPrivate
-	if _, err := readPublishedPost(context.Background(), queries, nil, postID, time.Second); !errors.Is(err, domain.ErrPostNotVisible) {
+	if _, err := readPublishedPost(context.Background(), queries, nil, postID, time.Second, queries.documents); !errors.Is(err, domain.ErrPostNotVisible) {
 		t.Fatalf("private post = %v", err)
 	}
 	if queries.revisionReads != 1 || queries.tagReads != 1 {
@@ -109,7 +126,7 @@ func TestReadPublishedPostUsesCurrentRevision(t *testing.T) {
 func TestReadPublishedPostRejectsMismatchedRevision(t *testing.T) {
 	postID, _, queries := publishedFixture()
 	queries.revision.RevisionId, _ = domain.ParseRevisionID(uuid.NewString())
-	if _, err := readPublishedPost(context.Background(), queries, nil, postID, time.Second); err == nil {
+	if _, err := readPublishedPost(context.Background(), queries, nil, postID, time.Second, queries.documents); err == nil {
 		t.Fatal("mismatched current revision accepted")
 	}
 	if queries.tagReads != 0 || queries.countReads != 0 {
@@ -120,7 +137,7 @@ func TestReadPublishedPostRejectsMismatchedRevision(t *testing.T) {
 func TestReadPublishedPostRequiresCurrentRevision(t *testing.T) {
 	postID, _, queries := publishedFixture()
 	queries.revision = nil
-	if _, err := readPublishedPost(context.Background(), queries, nil, postID, time.Second); !errors.Is(err, domain.ErrRevisionNotFound) {
+	if _, err := readPublishedPost(context.Background(), queries, nil, postID, time.Second, queries.documents); !errors.Is(err, domain.ErrRevisionNotFound) {
 		t.Fatalf("missing current revision = %v", err)
 	}
 }
@@ -131,7 +148,7 @@ func TestReadPublishedPostReturnsTextWhenSupplementsFail(t *testing.T) {
 	queries.revision.Cover = &domain.Cover{AssetID: assetID}
 	queries.tagErr = errors.New("unavailable")
 	queries.countErr = errors.New("unavailable")
-	data, err := readPublishedPost(context.Background(), queries, nil, postID, time.Second)
+	data, err := readPublishedPost(context.Background(), queries, nil, postID, time.Second, queries.documents)
 	if err != nil || data.TagsStatus != "unavailable" || data.StatsStatus != "unavailable" ||
 		data.Cover.AssetId != assetID.String() || data.Document == nil {
 		t.Fatalf("degraded post response = %+v, err = %v", data, err)
@@ -141,7 +158,7 @@ func TestReadPublishedPostReturnsTextWhenSupplementsFail(t *testing.T) {
 func TestReadPublishedPostBoundsSupplementLatency(t *testing.T) {
 	postID, _, queries := publishedFixture()
 	queries.waitForTimeout = true
-	data, err := readPublishedPost(context.Background(), queries, nil, postID, time.Millisecond)
+	data, err := readPublishedPost(context.Background(), queries, nil, postID, time.Millisecond, queries.documents)
 	if err != nil || data.TagsStatus != "unavailable" || data.StatsStatus != "unavailable" || queries.countReads != 0 {
 		t.Fatalf("timed out supplement = %+v, queries = %+v, err = %v", data, queries, err)
 	}

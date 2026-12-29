@@ -1,7 +1,8 @@
 param(
     [string]$ClientConfig,
     [string]$MysqlPath = "D:\cppsoft\mysql\bin\mysql.exe",
-    [string]$DumpPath = "D:\cppsoft\mysql\bin\mysqldump.exe"
+    [string]$DumpPath = "D:\cppsoft\mysql\bin\mysqldump.exe",
+    [ValidatePattern('^\d{3}$')][string]$Through
 )
 $ErrorActionPreference = "Stop"
 $projectDir = Split-Path -Parent $PSScriptRoot
@@ -41,6 +42,9 @@ foreach ($migration in $migrations) {
     if ($migration.Name -notmatch '^\d{3}_[a-z0-9_]+\.sql$') {
         throw "Unexpected migration name: $($migration.Name)"
     }
+    if ($Through -and ([int]($migration.Name.Substring(0, 3))) -gt [int]$Through) {
+        break
+    }
     $sql = (Get-Content -Raw -LiteralPath $migration.FullName).Replace("`r`n", "`n")
     $hasher = [System.Security.Cryptography.SHA256]::Create()
     try {
@@ -51,7 +55,14 @@ foreach ($migration in $migrations) {
     }
     $applied = Invoke-ContentSql "SELECT checksum FROM content_server.schema_migration WHERE migration_name='$($migration.Name)'"
     if ($applied) {
-        if ($applied -ne $checksum) {
+        # 203d2a6 and d3a9d4c differ only in the comment on event_delivery.attempt_count.
+        # Accept that exact historical pair without rewriting the applied record.
+        $knownCommentChange = (
+            $migration.Name -eq '008_add_event_delivery.sql' -and
+            $applied -eq '45a178febc421f0a9a7595522344a294744215074df982190c1401f97bcf8949' -and
+            $checksum -eq '1691a42227f7f14736db792f769bae8d382a2bf1bf17132aa5f3cf6e56b64542'
+        )
+        if ($applied -ne $checksum -and -not $knownCommentChange) {
             throw "Applied migration has changed: $($migration.Name)"
         }
         Write-Output "Already applied: $($migration.Name)"

@@ -28,6 +28,7 @@ type (
 		Insert(ctx context.Context, data *PostRevision) (sql.Result, error)
 		FindOne(ctx context.Context, revisionId string) (*PostRevision, error)
 		FindOneByPostIdRevisionNumber(ctx context.Context, postId string, revisionNumber uint64) (*PostRevision, error)
+		FindOneBySourceDraftId(ctx context.Context, sourceDraftId sql.NullString) (*PostRevision, error)
 		Update(ctx context.Context, data *PostRevision) error
 		Delete(ctx context.Context, revisionId string) error
 	}
@@ -38,22 +39,22 @@ type (
 	}
 
 	PostRevision struct {
-		RevisionId            string          `db:"revision_id"`
-		PostId                string          `db:"post_id"`
-		RevisionNumber        uint64          `db:"revision_number"`
-		SourceDraftVersion    uint64          `db:"source_draft_version"`
-		Title                 string          `db:"title"`
-		Summary               string          `db:"summary"`
-		CoverAssetId          sql.NullString  `db:"cover_asset_id"`
-		CoverFocusX           sql.NullFloat64 `db:"cover_focus_x"`
-		CoverFocusY           sql.NullFloat64 `db:"cover_focus_y"`
-		CoverCropStyle        string          `db:"cover_crop_style"`
-		DocumentSchemaVersion uint64          `db:"document_schema_version"`
-		DocumentJson          string          `db:"document_json"`
-		PlainText             string          `db:"plain_text"`
-		BlockCount            uint64          `db:"block_count"`
-		ImageCount            uint64          `db:"image_count"`
-		PublishedAt           time.Time       `db:"published_at"`
+		RevisionId           string          `db:"revision_id"`
+		PostId               string          `db:"post_id"`
+		RevisionNumber       uint64          `db:"revision_number"`
+		SourceDraftId        sql.NullString  `db:"source_draft_id"`
+		PublishedPostVersion sql.NullInt64   `db:"published_post_version"`
+		SourceDraftVersion   uint64          `db:"source_draft_version"`
+		Title                string          `db:"title"`
+		Summary              string          `db:"summary"`
+		CoverAssetId         sql.NullString  `db:"cover_asset_id"`
+		CoverFocusX          sql.NullFloat64 `db:"cover_focus_x"`
+		CoverFocusY          sql.NullFloat64 `db:"cover_focus_y"`
+		CoverCropStyle       string          `db:"cover_crop_style"`
+		DocumentId           string          `db:"document_id"`
+		BlockCount           uint64          `db:"block_count"`
+		ImageCount           uint64          `db:"image_count"`
+		PublishedAt          time.Time       `db:"published_at"`
 	}
 )
 
@@ -98,15 +99,29 @@ func (m *defaultPostRevisionModel) FindOneByPostIdRevisionNumber(ctx context.Con
 	}
 }
 
+func (m *defaultPostRevisionModel) FindOneBySourceDraftId(ctx context.Context, sourceDraftId sql.NullString) (*PostRevision, error) {
+	var resp PostRevision
+	query := fmt.Sprintf("select %s from %s where `source_draft_id` = ? limit 1", postRevisionRows, m.table)
+	err := m.conn.QueryRowCtx(ctx, &resp, query, sourceDraftId)
+	switch err {
+	case nil:
+		return &resp, nil
+	case sqlx.ErrNotFound:
+		return nil, ErrNotFound
+	default:
+		return nil, err
+	}
+}
+
 func (m *defaultPostRevisionModel) Insert(ctx context.Context, data *PostRevision) (sql.Result, error) {
 	query := fmt.Sprintf("insert into %s (%s) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", m.table, postRevisionRowsExpectAutoSet)
-	ret, err := m.conn.ExecCtx(ctx, query, data.RevisionId, data.PostId, data.RevisionNumber, data.SourceDraftVersion, data.Title, data.Summary, data.CoverAssetId, data.CoverFocusX, data.CoverFocusY, data.CoverCropStyle, data.DocumentSchemaVersion, data.DocumentJson, data.PlainText, data.BlockCount, data.ImageCount, data.PublishedAt)
+	ret, err := m.conn.ExecCtx(ctx, query, data.RevisionId, data.PostId, data.RevisionNumber, data.SourceDraftId, data.PublishedPostVersion, data.SourceDraftVersion, data.Title, data.Summary, data.CoverAssetId, data.CoverFocusX, data.CoverFocusY, data.CoverCropStyle, data.DocumentId, data.BlockCount, data.ImageCount, data.PublishedAt)
 	return ret, err
 }
 
 func (m *defaultPostRevisionModel) Update(ctx context.Context, newData *PostRevision) error {
 	query := fmt.Sprintf("update %s set %s where `revision_id` = ?", m.table, postRevisionRowsWithPlaceHolder)
-	_, err := m.conn.ExecCtx(ctx, query, newData.PostId, newData.RevisionNumber, newData.SourceDraftVersion, newData.Title, newData.Summary, newData.CoverAssetId, newData.CoverFocusX, newData.CoverFocusY, newData.CoverCropStyle, newData.DocumentSchemaVersion, newData.DocumentJson, newData.PlainText, newData.BlockCount, newData.ImageCount, newData.PublishedAt, newData.RevisionId)
+	_, err := m.conn.ExecCtx(ctx, query, newData.PostId, newData.RevisionNumber, newData.SourceDraftId, newData.PublishedPostVersion, newData.SourceDraftVersion, newData.Title, newData.Summary, newData.CoverAssetId, newData.CoverFocusX, newData.CoverFocusY, newData.CoverCropStyle, newData.DocumentId, newData.BlockCount, newData.ImageCount, newData.PublishedAt, newData.RevisionId)
 	return err
 }
 

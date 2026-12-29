@@ -39,7 +39,7 @@ type (
 	Post struct {
 		PostId              string         `db:"post_id"`
 		AuthorId            string         `db:"author_id"`
-		LifecycleStatus     uint64         `db:"lifecycle_status"`    // 1 draft, 2 publishing, 3 published, 4 deleted
+		LifecycleStatus     uint64         `db:"lifecycle_status"`    // 3 published, 4 deleted
 		Visibility          uint64         `db:"visibility"`          // 1 public, 2 followers, 3 private
 		AvailabilityStatus  uint64         `db:"availability_status"` // 1 normal, 2 pending, 3 hidden
 		PublishedRevisionId sql.NullString `db:"published_revision_id"`

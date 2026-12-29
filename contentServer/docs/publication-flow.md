@@ -1,16 +1,13 @@
 # 发布流程
 
-入口：现有 PublishPost API → PublishPostLogic → PostRepository.PublishPost。
+调用 `POST /api/v1/drafts/:draftId/publish`。首次发布传 `{"expectedDraftVersion":1}`，后续编辑发布同时传 `expectedPostVersion`。首次成功的帖子版本和发布序号都为 1。
 
-- Logic 读取操作者、解析 ID、检查请求版本，在 Repository 回调里调用 Post.Publish。
-- Repository 开启事务，依次锁定 Post、Draft，各读取一次并恢复领域对象。
-- Post.Publish 校验作者、生命周期、可用状态和草稿条件，构造新版本并更新内存状态。正文保持 JSON 字符串，不重新解析或编码。
-- Repository 校验资源当前状态，写入 Revision、Post、版本资源引用和 PostPublished outbox 事件。全部使用同一个事务连接。
-- 只有事务提交成功才返回发布结果。失败不返回回调中产生的对象，也不自动重试发布。
+1. 先读取草稿的关联信息。新草稿只锁草稿行，编辑稿先锁帖子再锁草稿。锁定后重新检查作者、目标帖子和草稿版本。
+2. 首次发布生成独立的帖子 ID。再次发布校验当前帖子版本和 `base_revision_id`，防止覆盖较新的发布版本。
+3. 检查封面、资源和话题，写入帖子、发布快照、话题和资源引用、PostPublished 事件，并移除草稿及其资源引用。这些操作在同一个 MySQL 事务内完成，任一步失败都回滚。快照继续使用已保存的 Kvrocks 正文引用。
+4. 提交后返回 `postId`、`revisionId`、发布序号和帖子版本。每个 `source_draft_id` 最多生成一个发布版本。重复请求的作者及版本一致时返回原发布结果，不重复产生事件或通知。已删除的帖子返回删除状态。
 
 ## 草稿保存约定
-
-新正文的格式、结构和资源引用应在保存草稿时校验。正文、统计信息、资源关系和 draft_version 必须在同一事务里更新。
 
 发布检查正文图片数量与 usage_type=2 的草稿资源引用数量一致，并检查每条 source_version 与 draft_version 一致。不一致时返回 DraftContentInvalid，不发布缺少资源引用的快照。
 

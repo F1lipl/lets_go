@@ -46,6 +46,31 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 	server.AddRoutes(
 		[]rest.Route{
 			{
+				Method:  http.MethodPost,
+				Path:    "/drafts",
+				Handler: CreateDraftHandler(serverCtx),
+			},
+			{
+				Method:  http.MethodDelete,
+				Path:    "/drafts/:draftId",
+				Handler: DiscardDraftHandler(serverCtx),
+			},
+			{
+				Method:  http.MethodGet,
+				Path:    "/drafts/:draftId",
+				Handler: GetPostDraftHandler(serverCtx),
+			},
+			{
+				Method:  http.MethodPut,
+				Path:    "/drafts/:draftId",
+				Handler: SavePostDraftHandler(serverCtx),
+			},
+			{
+				Method:  http.MethodPost,
+				Path:    "/drafts/:draftId/publish",
+				Handler: PublishPostHandler(serverCtx),
+			},
+			{
 				Method:  http.MethodGet,
 				Path:    "/me/posts",
 				Handler: ListMyPostsHandler(serverCtx),
@@ -71,29 +96,14 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 				Handler: BatchGetPostCardsHandler(serverCtx),
 			},
 			{
-				Method:  http.MethodPost,
-				Path:    "/posts",
-				Handler: CreatePostHandler(serverCtx),
-			},
-			{
 				Method:  http.MethodDelete,
 				Path:    "/posts/:postId",
 				Handler: DeletePostHandler(serverCtx),
 			},
 			{
-				Method:  http.MethodGet,
-				Path:    "/posts/:postId/draft",
-				Handler: GetPostDraftHandler(serverCtx),
-			},
-			{
-				Method:  http.MethodPut,
-				Path:    "/posts/:postId/draft",
-				Handler: SavePostDraftHandler(serverCtx),
-			},
-			{
 				Method:  http.MethodPost,
-				Path:    "/posts/:postId/publish",
-				Handler: PublishPostHandler(serverCtx),
+				Path:    "/posts/:postId/draft",
+				Handler: EditPostHandler(serverCtx),
 			},
 			{
 				Method:  http.MethodPut,

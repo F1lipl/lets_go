@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"contentserver/internal/documentstore"
 	"contentserver/internal/domain"
 	"contentserver/internal/model"
 	"contentserver/internal/svc"
@@ -48,20 +49,23 @@ func TestCreateAndSavePostDraftMySQL(t *testing.T) {
 	if _, err := conn.RawDB(); err != nil {
 		t.Fatal(err)
 	}
+	store, err := documentstore.NewDirectory(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	authorID, coverID, imageID := uuid.NewString(), uuid.NewString(), uuid.NewString()
-	postID := ""
+	draftID := ""
 	t.Cleanup(func() {
 		cleanupCtx, done := context.WithTimeout(context.Background(), 10*time.Second)
 		defer done()
-		if postID != "" {
+		if draftID != "" {
 			for _, query := range []string{
 				"DELETE FROM content_asset_ref WHERE owner_type=1 AND owner_id=?",
-				"DELETE FROM post_draft WHERE post_id=?",
-				"DELETE FROM post WHERE post_id=?",
+				"DELETE FROM post_draft WHERE draft_id=UUID_TO_BIN(?)",
 			} {
-				if _, err := conn.ExecCtx(cleanupCtx, query, postID); err != nil {
+				if _, err := conn.ExecCtx(cleanupCtx, query, draftID); err != nil {
 					t.Errorf("fixture cleanup: %v", err)
 				}
 			}
@@ -81,88 +85,91 @@ func TestCreateAndSavePostDraftMySQL(t *testing.T) {
 		}
 	}
 	requestCtx := context.WithValue(context.WithValue(ctx, "userId", authorID), "sessionId", "test")
-	createReq := &types.CreatePostRequest{
+	createReq := &types.CreateDraftRequest{
 		Visibility: "public", Title: "first", Cover: types.CoverInput{AssetId: coverID},
 		Document: types.PostDocument{SchemaVersion: 1, Blocks: []types.ContentBlock{
 			{BlockId: "image-1", BlockType: "image", AssetIds: []string{imageID}},
 		}}, TagNames: []string{"#旅行"},
 	}
 	var before int
-	if err := conn.QueryRowCtx(ctx, &before, "SELECT COUNT(*) FROM post WHERE author_id=?", authorID); err != nil {
+	if err := conn.QueryRowCtx(ctx, &before, "SELECT COUNT(*) FROM post_draft WHERE author_id=UUID_TO_BIN(?)", authorID); err != nil {
 		t.Fatal(err)
 	}
-	if result, err := NewCreatePostLogic(requestCtx, &svc.ServiceContext{DB: failDraftRefConn{conn}}).CreatePost(createReq); err == nil || result != nil {
+	if result, err := NewCreateDraftLogic(requestCtx, &svc.ServiceContext{DB: failDraftRefConn{conn}, Documents: store}).CreateDraft(createReq); err == nil || result != nil {
 		t.Fatalf("failed reference write returned result=%+v err=%v", result, err)
 	}
 	var after int
-	if err := conn.QueryRowCtx(ctx, &after, "SELECT COUNT(*) FROM post WHERE author_id=?", authorID); err != nil || after != before {
-		t.Fatalf("failed create left a post: before=%d after=%d err=%v", before, after, err)
+	if err := conn.QueryRowCtx(ctx, &after, "SELECT COUNT(*) FROM post_draft WHERE author_id=UUID_TO_BIN(?)", authorID); err != nil || after != before {
+		t.Fatalf("failed create left a draft: before=%d after=%d err=%v", before, after, err)
 	}
-	created, err := NewCreatePostLogic(requestCtx, &svc.ServiceContext{DB: conn}).CreatePost(createReq)
+	created, err := NewCreateDraftLogic(requestCtx, &svc.ServiceContext{DB: conn, Documents: store}).CreateDraft(createReq)
 	if err != nil {
 		t.Fatal(err)
 	}
-	postID = created.PostId
-	if created.PostVersion != 1 || created.DraftVersion != 1 || created.Status != "draft" {
+	draftID = created.DraftId
+	if err := conn.QueryRowCtx(ctx, &after, "SELECT COUNT(*) FROM post WHERE author_id=UUID_TO_BIN(?)", authorID); err != nil || after != 0 {
+		t.Fatalf("unexpected post on draft creation: %d, %v", after, err)
+	}
+	if created.DraftVersion != 1 || created.Status != "draft" {
 		t.Fatalf("created = %+v", created)
 	}
-	opened, err := NewGetPostDraftLogic(requestCtx, &svc.ServiceContext{DB: conn}).GetPostDraft(&types.GetPostDraftRequest{PostId: postID})
-	if err != nil || opened.Title != "first" || opened.PostVersion != 1 || opened.DraftVersion != 1 ||
+	opened, err := NewGetPostDraftLogic(requestCtx, &svc.ServiceContext{DB: conn, Documents: store}).GetPostDraft(&types.GetPostDraftRequest{DraftId: draftID})
+	if err != nil || opened.Title != "first" || opened.PostVersion != 0 || opened.PostId != "" || opened.DraftVersion != 1 ||
 		!opened.HasCover || opened.Cover.AssetId != coverID || len(opened.TagNames) != 1 || opened.TagNames[0] != "旅行" {
 		t.Fatalf("reopened new draft = %+v err=%v", opened, err)
 	}
 	var refs int
-	if err := conn.QueryRowCtx(ctx, &refs, "SELECT COUNT(*) FROM content_asset_ref WHERE owner_type=1 AND owner_id=? AND source_version=1", postID); err != nil || refs != 2 {
+	if err := conn.QueryRowCtx(ctx, &refs, "SELECT COUNT(*) FROM content_asset_ref WHERE owner_type=1 AND owner_id=? AND source_version=1", draftID); err != nil || refs != 2 {
 		t.Fatalf("initial refs=%d err=%v", refs, err)
 	}
 	newDocument := types.PostDocument{SchemaVersion: 1, Blocks: []types.ContentBlock{
 		{BlockId: "text-1", BlockType: "paragraph", Text: "updated"},
 	}}
-	saveReq := &types.SavePostDraftRequest{PostId: postID, ExpectedDraftVersion: 1, Title: "second", Document: newDocument}
+	saveReq := &types.SavePostDraftRequest{DraftId: draftID, ExpectedDraftVersion: 1, Title: "second", Visibility: "private", Document: newDocument}
 	otherCtx := context.WithValue(context.WithValue(ctx, "userId", uuid.NewString()), "sessionId", "test")
-	if _, err := NewGetPostDraftLogic(otherCtx, &svc.ServiceContext{DB: conn}).GetPostDraft(&types.GetPostDraftRequest{PostId: postID}); !errors.Is(err, domain.ErrPostOperationNotAllowed) {
+	if _, err := NewGetPostDraftLogic(otherCtx, &svc.ServiceContext{DB: conn, Documents: store}).GetPostDraft(&types.GetPostDraftRequest{DraftId: draftID}); !errors.Is(err, domain.ErrPostOperationNotAllowed) {
 		t.Fatalf("other author read: %v", err)
 	}
-	if _, err := NewGetPostDraftLogic(requestCtx, &svc.ServiceContext{DB: conn}).GetPostDraft(&types.GetPostDraftRequest{PostId: uuid.NewString()}); !errors.Is(err, domain.ErrPostNotFound) {
+	if _, err := NewGetPostDraftLogic(requestCtx, &svc.ServiceContext{DB: conn, Documents: store}).GetPostDraft(&types.GetPostDraftRequest{DraftId: uuid.NewString()}); !errors.Is(err, domain.ErrDraftNotFound) {
 		t.Fatalf("missing post read: %v", err)
 	}
-	if _, err := NewSavePostDraftLogic(otherCtx, &svc.ServiceContext{DB: conn}).SavePostDraft(saveReq); !errors.Is(err, domain.ErrPostOperationNotAllowed) {
+	if _, err := NewSavePostDraftLogic(otherCtx, &svc.ServiceContext{DB: conn, Documents: store}).SavePostDraft(saveReq); !errors.Is(err, domain.ErrPostOperationNotAllowed) {
 		t.Fatalf("other author save: %v", err)
 	}
 	unknownAssetReq := *saveReq
 	unknownAssetReq.Cover = types.CoverInput{AssetId: uuid.NewString()}
-	if _, err := NewSavePostDraftLogic(requestCtx, &svc.ServiceContext{DB: conn}).SavePostDraft(&unknownAssetReq); !errors.Is(err, domain.ErrMediaAssetNotFound) {
+	if _, err := NewSavePostDraftLogic(requestCtx, &svc.ServiceContext{DB: conn, Documents: store}).SavePostDraft(&unknownAssetReq); !errors.Is(err, domain.ErrMediaAssetNotFound) {
 		t.Fatalf("unknown image: %v", err)
 	}
 	failSaveReq := *saveReq
 	failSaveReq.Cover = types.CoverInput{AssetId: coverID}
-	if result, err := NewSavePostDraftLogic(requestCtx, &svc.ServiceContext{DB: failDraftRefConn{conn}}).SavePostDraft(&failSaveReq); err == nil || result != nil {
+	if result, err := NewSavePostDraftLogic(requestCtx, &svc.ServiceContext{DB: failDraftRefConn{conn}, Documents: store}).SavePostDraft(&failSaveReq); err == nil || result != nil {
 		t.Fatalf("failed ref update returned result=%+v err=%v", result, err)
 	}
-	unchanged, err := model.NewPostDraftModel(conn).FindOne(ctx, postID)
+	unchanged, err := model.NewPostDraftModel(conn).FindOne(ctx, draftID)
 	if err != nil || unchanged.DraftVersion != 1 || unchanged.Title != "first" {
 		t.Fatalf("failed save changed draft: %+v err=%v", unchanged, err)
 	}
-	saved, err := NewSavePostDraftLogic(requestCtx, &svc.ServiceContext{DB: conn}).SavePostDraft(saveReq)
-	if err != nil || saved.DraftVersion != 2 || saved.PostId != postID || saved.UpdatedAt == "" {
+	saved, err := NewSavePostDraftLogic(requestCtx, &svc.ServiceContext{DB: conn, Documents: store}).SavePostDraft(saveReq)
+	if err != nil || saved.DraftVersion != 2 || saved.DraftId != draftID || saved.UpdatedAt == "" {
 		t.Fatalf("saved = %+v err=%v", saved, err)
 	}
-	row, err := model.NewPostDraftModel(conn).FindOne(ctx, postID)
-	if err != nil || row.DraftVersion != 2 || row.PlainText != "updated\n" || row.CoverAssetId.Valid || row.ImageCount != 0 {
+	row, err := model.NewPostDraftModel(conn).FindOne(ctx, draftID)
+	if err != nil || row.DraftVersion != 2 || !domain.ValidDocumentID(row.DocumentId) || row.CoverAssetId.Valid || row.ImageCount != 0 {
 		t.Fatalf("stored draft = %+v err=%v", row, err)
 	}
-	opened, err = NewGetPostDraftLogic(requestCtx, &svc.ServiceContext{DB: conn}).GetPostDraft(&types.GetPostDraftRequest{PostId: postID})
-	if err != nil || opened.Title != "second" || opened.PostVersion != 1 || opened.DraftVersion != 2 || opened.HasCover || len(opened.TagNames) != 0 {
+	opened, err = NewGetPostDraftLogic(requestCtx, &svc.ServiceContext{DB: conn, Documents: store}).GetPostDraft(&types.GetPostDraftRequest{DraftId: draftID})
+	if err != nil || opened.Visibility != "private" || opened.Title != "second" || opened.PostVersion != 0 || opened.PostId != "" || opened.DraftVersion != 2 || opened.HasCover || len(opened.TagNames) != 0 {
 		t.Fatalf("reopened saved draft = %+v err=%v", opened, err)
 	}
 	raw, ok := opened.Document.(json.RawMessage)
-	if !ok || string(raw) != row.DocumentJson {
+	if !ok || domain.DocumentIDFor(string(raw)) != row.DocumentId {
 		t.Fatal("draft read decoded or changed stored document JSON")
 	}
-	if err := conn.QueryRowCtx(ctx, &refs, "SELECT COUNT(*) FROM content_asset_ref WHERE owner_type=1 AND owner_id=?", postID); err != nil || refs != 0 {
+	if err := conn.QueryRowCtx(ctx, &refs, "SELECT COUNT(*) FROM content_asset_ref WHERE owner_type=1 AND owner_id=?", draftID); err != nil || refs != 0 {
 		t.Fatalf("replacement refs=%d err=%v", refs, err)
 	}
-	if _, err := NewSavePostDraftLogic(requestCtx, &svc.ServiceContext{DB: conn}).SavePostDraft(saveReq); !errors.Is(err, domain.ErrDraftVersionConflict) {
+	if _, err := NewSavePostDraftLogic(requestCtx, &svc.ServiceContext{DB: conn, Documents: store}).SavePostDraft(saveReq); !errors.Is(err, domain.ErrDraftVersionConflict) {
 		t.Fatalf("stale save: %v", err)
 	}
 	concurrent := *saveReq
@@ -173,7 +180,7 @@ func TestCreateAndSavePostDraftMySQL(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			_, err := NewSavePostDraftLogic(requestCtx, &svc.ServiceContext{DB: conn}).SavePostDraft(&concurrent)
+			_, err := NewSavePostDraftLogic(requestCtx, &svc.ServiceContext{DB: conn, Documents: store}).SavePostDraft(&concurrent)
 			results <- err
 		}()
 	}
@@ -187,16 +194,16 @@ func TestCreateAndSavePostDraftMySQL(t *testing.T) {
 		case errors.Is(err, domain.ErrDraftVersionConflict):
 			conflicts++
 		default:
-			t.Fatal(err)
+			t.Fatalf("concurrent save: %v (%v)", err, errors.Unwrap(err))
 		}
 	}
 	if successes != 1 || conflicts != 1 {
 		t.Fatalf("concurrent saves: success=%d conflict=%d", successes, conflicts)
 	}
-	if _, err := NewDeletePostLogic(requestCtx, &svc.ServiceContext{DB: conn}).DeletePost(&types.DeletePostRequest{PostId: postID, ExpectedPostVersion: 1}); err != nil {
+	if _, err := NewDiscardDraftLogic(requestCtx, &svc.ServiceContext{DB: conn, Documents: store}).DiscardDraft(&types.DiscardDraftRequest{DraftId: draftID, ExpectedDraftVersion: 3}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := NewGetPostDraftLogic(requestCtx, &svc.ServiceContext{DB: conn}).GetPostDraft(&types.GetPostDraftRequest{PostId: postID}); !errors.Is(err, domain.ErrPostAlreadyDeleted) {
+	if _, err := NewGetPostDraftLogic(requestCtx, &svc.ServiceContext{DB: conn, Documents: store}).GetPostDraft(&types.GetPostDraftRequest{DraftId: draftID}); !errors.Is(err, domain.ErrDraftNotFound) {
 		t.Fatalf("deleted draft read: %v", err)
 	}
 }

@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"contentserver/internal/domain"
 	"contentserver/internal/event"
 	"contentserver/internal/model"
 	"contentserver/internal/respository"
@@ -53,8 +54,8 @@ func TestPostCardHandlerMySQL(t *testing.T) {
 		first := &model.PostRevision{
 			RevisionId: firstRevisionID, PostId: postID, RevisionNumber: 1,
 			SourceDraftVersion: 1, Title: "first", Summary: "first summary",
-			CoverAssetId:          sql.NullString{String: assetID, Valid: true},
-			DocumentSchemaVersion: 1, DocumentJson: `{"blocks":[]}`, PublishedAt: now,
+			CoverAssetId: sql.NullString{String: assetID, Valid: true},
+			DocumentId:   domain.DocumentIDFor(`{"blocks":[]}`), PublishedAt: now,
 		}
 		if _, err := revisions.Insert(ctx, first); err != nil {
 			return err
@@ -90,7 +91,7 @@ func TestPostCardHandlerMySQL(t *testing.T) {
 			return err
 		}
 		if _, err := tx.ExecCtx(ctx,
-			"UPDATE post SET published_revision_id=?,revision_sequence=2,post_version=3 WHERE post_id=?",
+			"UPDATE post SET published_revision_id=?,revision_sequence=2,post_version=3 WHERE post_id=UUID_TO_BIN(?)",
 			secondRevisionID, postID); err != nil {
 			return err
 		}
@@ -106,7 +107,7 @@ func TestPostCardHandlerMySQL(t *testing.T) {
 		}
 
 		if _, err := tx.ExecCtx(ctx,
-			"UPDATE post SET lifecycle_status=4,deleted_at=NOW(3),post_version=4 WHERE post_id=?", postID); err != nil {
+			"UPDATE post SET lifecycle_status=4,deleted_at=NOW(3),post_version=4 WHERE post_id=UUID_TO_BIN(?)", postID); err != nil {
 			return err
 		}
 		if err := cards.Delete(ctx, postID); err != nil {

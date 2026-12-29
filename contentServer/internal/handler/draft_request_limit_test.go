@@ -20,7 +20,7 @@ func (r *countingReader) Read(p []byte) (int, error) {
 }
 
 func TestDraftWriteHandlersLimitRequestSize(t *testing.T) {
-	for _, handler := range []http.HandlerFunc{CreatePostHandler(nil), SavePostDraftHandler(nil)} {
+	for _, handler := range []http.HandlerFunc{CreateDraftHandler(nil), SavePostDraftHandler(nil)} {
 		body := fmt.Sprintf(`{"visibility":"public","document":{"schemaVersion":1,"blocks":[{"blockId":"b1","blockType":"paragraph","text":%q}]}}`, strings.Repeat("x", maxDraftWriteRequestBytes))
 		reader := &countingReader{reader: strings.NewReader(body)}
 		req := httptest.NewRequest(http.MethodPost, "/api/v1/posts", reader)

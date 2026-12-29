@@ -14,7 +14,7 @@ import (
 
 func TestWriteBusinessResponseRejectsNilData(t *testing.T) {
 	recorder := httptest.NewRecorder()
-	var data *types.CreatePostData
+	var data *types.CreateDraftData
 
 	writeBusinessResponse(context.Background(), recorder, data, nil)
 

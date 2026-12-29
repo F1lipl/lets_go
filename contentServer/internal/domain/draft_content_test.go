@@ -19,12 +19,12 @@ func TestNewDraftContentDerivesMetadata(t *testing.T) {
 	}
 	if content.BlockCount != 2 || content.ImageCount != 1 || len(content.AssetRefs) != 1 ||
 		content.AssetRefs[0].BlockID != "b" || content.AssetRefs[0].AssetID != assetID ||
-		content.PlainText != "首日\n出发\n" || len(content.TagNames) != 1 || content.TagNames[0] != "旅行" {
+		content.DocumentID != DocumentIDFor(document) || len(content.TagNames) != 1 || content.TagNames[0] != "旅行" {
 		t.Fatalf("derived content = %+v", content)
 	}
-	postID, _ := NewPostID()
-	draft, err := CreateNewPostDraft(postID, content, time.Now())
-	if err != nil || draft.Version != 1 || draft.ImageCount != 1 || draft.Document != document {
+	author, _ := ParseUserID(uuid.NewString())
+	draft, err := CreateNewPostDraft(author, VisibilityPublic, content, time.Now())
+	if err != nil || draft.Version != 1 || draft.ImageCount != 1 || draft.DocumentID != content.DocumentID {
 		t.Fatalf("draft = %+v, err = %v", draft, err)
 	}
 	content.Cover.FocusX = 0.9
@@ -54,23 +54,21 @@ func TestNewDraftContentRejectsBrokenDocument(t *testing.T) {
 func TestPostReplaceDraftRules(t *testing.T) {
 	authorID, _ := ParseUserID(uuid.NewString())
 	otherID, _ := ParseUserID(uuid.NewString())
-	post, _ := NewPost(authorID, VisibilityPublic)
+
 	content, _ := NewDraftContent("title", "", nil, `{"schemaVersion":1,"blocks":[]}`, nil)
 	now := time.Now()
-	if _, err := post.ReplaceDraft(otherID, 1, 1, content, now); !errors.Is(err, ErrPostOperationNotAllowed) {
+	original, _ := CreateNewPostDraft(authorID, VisibilityPublic, content, now)
+	if _, err := original.Replace(otherID, 1, content, now); !errors.Is(err, ErrPostOperationNotAllowed) {
 		t.Fatalf("other author: %v", err)
 	}
-	if _, err := post.ReplaceDraft(authorID, 2, 1, content, now); !errors.Is(err, ErrDraftVersionConflict) {
+	if _, err := original.Replace(authorID, 2, content, now); !errors.Is(err, ErrDraftVersionConflict) {
 		t.Fatalf("stale version: %v", err)
 	}
-	draft, err := post.ReplaceDraft(authorID, 1, 1, content, now)
-	if err != nil || draft.Version != 2 || post.Version != 1 {
-		t.Fatalf("replacement = %+v, post = %+v, err = %v", draft, post, err)
+	draft, err := original.Replace(authorID, 1, content, now)
+	if err != nil || draft.Version != 2 || original.Version != 1 || draft.DraftID != original.DraftID || !draft.PostID.IsZero() {
+		t.Fatalf("replacement = %+v, post = %+v, err = %v", draft, original, err)
 	}
-	post.LifecycleStatus = LifecycleDeleted
-	if _, err := post.ReplaceDraft(authorID, 1, 1, content, now); !errors.Is(err, ErrPostAlreadyDeleted) {
-		t.Fatalf("deleted post: %v", err)
-	}
+
 }
 
 func TestDraftAssetOwnershipAndState(t *testing.T) {

@@ -18,6 +18,7 @@ const (
 	InvalidRequest         Code = 800101
 	InvalidCursor          Code = 800102
 	InvalidPageSize        Code = 800103
+	InvalidDraftID         Code = 800116
 	InvalidPostID          Code = 800104
 	InvalidUserID          Code = 800106
 	InvalidRevisionID      Code = 800107
@@ -71,6 +72,7 @@ var messages = map[Code]string{
 	InvalidRequest:          "请求参数不正确",
 	InvalidCursor:           "分页游标不正确",
 	InvalidPageSize:         "分页数量不正确",
+	InvalidDraftID:          "草稿标识不正确",
 	InvalidPostID:           "帖子标识不正确",
 	InvalidUserID:           "用户标识不正确",
 	InvalidRevisionID:       "发布版本标识不正确",

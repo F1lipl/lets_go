@@ -1,0 +1,20 @@
+name: contentserver
+services:
+  kvrocks:
+    image: apache/kvrocks:2.17.0
+    command: ["--rocksdb.write_options.sync", "yes", "--rocksdb.write_options.disable_wal", "no"]
+    ports:
+      - "127.0.0.1:6666:6666"
+    volumes:
+      - kvrocks-data:/var/lib/kvrocks
+    restart: unless-stopped
+    stop_grace_period: 30s
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -p 6666 PING | grep -qx PONG"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+      start_interval: 1s
+volumes:
+  kvrocks-data:

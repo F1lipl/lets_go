@@ -13,6 +13,7 @@ type Config struct {
 	DataSource                    string
 	PostSupplementLookupTimeoutMs int64
 	Redis                         redis.RedisConf
+	Kvrocks                       *redis.RedisConf `json:",optional"`
 	Auth                          struct {
 		AccessSecret string
 	}

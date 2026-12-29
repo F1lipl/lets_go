@@ -10,14 +10,14 @@ import (
 type LifecycleStatus uint64
 
 const (
-	LifecycleDraft LifecycleStatus = iota + 1
-	LifecyclePublishing
+	// Publishing is transient. Only published and deleted posts are persisted.
+	LifecyclePublishing LifecycleStatus = iota + 2
 	LifecyclePublished
 	LifecycleDeleted
 )
 
 func (status LifecycleStatus) Valid() bool {
-	return status >= LifecycleDraft && status <= LifecycleDeleted
+	return status >= LifecyclePublishing && status <= LifecycleDeleted
 }
 
 type Visibility uint64
@@ -38,12 +38,18 @@ func (visibility Visibility) Valid() bool {
 	return visibility >= VisibilityPublic && visibility <= VisibilityPrivate
 }
 
+type DraftRepositoryInterface interface {
+	FindDraft(context.Context, sqlx.SqlConn, DraftID) (*PostDraft, error)
+	CreateDraft(context.Context, sqlx.SqlConn, *PostDraft) error
+	SavePostDraft(context.Context, sqlx.SqlConn, *PostDraft) error
+	DiscardDraft(context.Context, sqlx.SqlConn, DraftID, UserID, uint64) error
+}
+
 type PostRepositoryInterface interface {
-	CreatePost(ctx context.Context, conn sqlx.SqlConn, post *Post, postDraft *PostDraft) error
-	SavePostDraft(ctx context.Context, conn sqlx.SqlConn, postID PostID, apply func(*Post, uint64) (*PostDraft, error)) (*PostDraft, error)
+	EditPost(context.Context, sqlx.SqlConn, PostID, UserID, uint64) (*PostDraft, error)
 	DeletePost(ctx context.Context, conn sqlx.SqlConn, postID PostID, apply func(*Post) error) (*PostDeletionResult, error)
 	ChangeVisibility(ctx context.Context, conn sqlx.SqlConn, postID PostID, apply func(*Post) error) (*PostVisibilityResult, error)
-	PublishPost(ctx context.Context, conn sqlx.SqlConn, postID PostID, apply func(*Post, *PostDraft) (*PostRevision, error)) (*PublicationResult, error)
+	PublishPost(context.Context, sqlx.SqlConn, DraftID, UserID, uint64, uint64) (*PublicationResult, error)
 }
 
 type Post struct {
@@ -81,12 +87,12 @@ func NewPost(authorID UserID, visibility Visibility) (*Post, error) {
 	return &Post{
 		PostID:              postId,
 		AuthorID:            authorID,
-		LifecycleStatus:     LifecycleDraft,
+		LifecycleStatus:     LifecyclePublishing,
 		Visibility:          visibility,
 		AvailabilityStatus:  AvailabilityNormal,
 		PublishedRevisionID: nil,
 		RevisionSequence:    0,
-		Version:             1,
+		Version:             0,
 		FirstPublishedAt:    nil,
 		LastPublishedAt:     nil,
 		CreatedAt:           now,
@@ -124,7 +130,7 @@ func (post *Post) Delete(actorID UserID, expectedVersion uint64, now time.Time) 
 	if post.LifecycleStatus == LifecycleDeleted || post.DeletedAt != nil {
 		return ErrPostAlreadyDeleted
 	}
-	if post.LifecycleStatus != LifecycleDraft && post.LifecycleStatus != LifecyclePublished {
+	if post.LifecycleStatus != LifecyclePublished {
 		return ErrPostOperationNotAllowed
 	}
 	if expectedVersion == 0 || post.Version == ^uint64(0) {
@@ -147,7 +153,7 @@ type PostDeletionResult struct {
 }
 
 func (post *Post) ChangeVisibility(actorID UserID, expectedVersion uint64, visibility Visibility, now time.Time) error {
-	if err := post.CanReadDraft(actorID); err != nil {
+	if err := post.CanManage(actorID); err != nil {
 		return err
 	}
 	if !visibility.Valid() {
@@ -175,35 +181,6 @@ type PostVisibilityResult struct {
 	UpdatedAt   time.Time
 }
 
-// ReplaceDraft checks post ownership and lifecycle against the row loaded by
-// the repository. Draft content was validated before the transaction began.
-func (post *Post) ReplaceDraft(actorID UserID, currentVersion, expectedVersion uint64, content *DraftContent, now time.Time) (*PostDraft, error) {
-	if actorID.IsZero() {
-		return nil, ErrInvalidUserID
-	}
-	if post.AuthorID != actorID {
-		return nil, ErrPostOperationNotAllowed
-	}
-	if post.LifecycleStatus == LifecycleDeleted || post.DeletedAt != nil {
-		return nil, ErrPostAlreadyDeleted
-	}
-	if post.LifecycleStatus != LifecycleDraft && post.LifecycleStatus != LifecyclePublished {
-		return nil, ErrPostOperationNotAllowed
-	}
-	if expectedVersion == 0 || currentVersion == ^uint64(0) {
-		return nil, ErrInvalidVersion
-	}
-	if currentVersion != expectedVersion {
-		return nil, ErrDraftVersionConflict
-	}
-	draft, err := CreateNewPostDraft(post.PostID, content, now)
-	if err != nil {
-		return nil, err
-	}
-	draft.Version = currentVersion + 1
-	return draft, nil
-}
-
 // Publish evaluates domain rules on request-local state, without database access.
 func (post *Post) Publish(actorID UserID, draft *PostDraft, revisionID RevisionID, now time.Time) (*PostRevision, error) {
 	if actorID.IsZero() {
@@ -215,7 +192,7 @@ func (post *Post) Publish(actorID UserID, draft *PostDraft, revisionID RevisionI
 	if post.LifecycleStatus == LifecycleDeleted || post.DeletedAt != nil {
 		return nil, ErrPostAlreadyDeleted
 	}
-	if post.LifecycleStatus != LifecycleDraft && post.LifecycleStatus != LifecyclePublished {
+	if post.LifecycleStatus != LifecyclePublished && post.LifecycleStatus != LifecyclePublishing {
 		return nil, ErrPublishNotAllowed
 	}
 	if !post.Visibility.Valid() || post.AvailabilityStatus != AvailabilityNormal {
@@ -224,8 +201,20 @@ func (post *Post) Publish(actorID UserID, draft *PostDraft, revisionID RevisionI
 	if draft == nil {
 		return nil, ErrDraftNotFound
 	}
-	if draft.PostID != post.PostID {
+	if draft.AuthorID != actorID || draft.DraftID.IsZero() {
 		return nil, ErrDraftPostMismatch
+	}
+	if post.LifecycleStatus == LifecyclePublishing {
+		if post.Version != 0 || !draft.PostID.IsZero() || !draft.BaseRevisionID.IsZero() {
+			return nil, ErrDraftPostMismatch
+		}
+	} else {
+		if draft.PostID != post.PostID {
+			return nil, ErrDraftPostMismatch
+		}
+		if post.PublishedRevisionID == nil || draft.BaseRevisionID != *post.PublishedRevisionID {
+			return nil, ErrPostVersionConflict
+		}
 	}
 	if err := draft.ValidateForPublish(); err != nil {
 		return nil, err
@@ -236,10 +225,8 @@ func (post *Post) Publish(actorID UserID, draft *PostDraft, revisionID RevisionI
 	if post.Version == ^uint64(0) || post.RevisionSequence == ^uint64(0) {
 		return nil, ErrInvalidVersion
 	}
-	revision := CreateNewPostRevision(revisionID, post.PostID, post.RevisionSequence+1, draft.Title, draft.Summary, draft.Cover, draft.Document, now)
+	revision := CreateNewPostRevision(revisionID, post.PostID, post.RevisionSequence+1, draft.Title, draft.Summary, draft.Cover, draft.DocumentID, now)
 	revision.SourceDraftVersion = draft.Version
-	revision.DocumentSchemaVersion = draft.DocumentSchemaVersion
-	revision.PlainText = draft.PlainText
 	revision.BlockCount = draft.BlockCount
 	revision.ImageCount = draft.ImageCount
 	revision.TagNames = append([]string(nil), draft.TagNames...)
@@ -256,6 +243,7 @@ func (post *Post) Publish(actorID UserID, draft *PostDraft, revisionID RevisionI
 }
 
 type PublicationResult struct {
+	Replayed       bool
 	PostID         PostID
 	RevisionID     RevisionID
 	RevisionNumber uint64

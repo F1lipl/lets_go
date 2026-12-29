@@ -18,15 +18,17 @@ type (
 	}
 
 	customPostStatsModel struct {
-		*defaultPostStatsModel
+		uuidModel[PostStats]
 	}
 )
 
 // NewPostStatsModel returns a model for the database table.
 func NewPostStatsModel(conn sqlx.SqlConn) PostStatsModel {
-	return &customPostStatsModel{
-		defaultPostStatsModel: newPostStatsModel(conn),
-	}
+	base := newPostStatsModel(conn)
+	return &customPostStatsModel{uuidModel[PostStats]{
+		conn: conn, table: base.table, raw: base, binaryKey: true,
+		fields: func(row *PostStats) []*string { return []*string{&row.PostId} },
+	}}
 }
 
 func (m *customPostStatsModel) FindByIDs(ctx context.Context, ids []string) ([]PostStats, error) {
@@ -35,7 +37,7 @@ func (m *customPostStatsModel) FindByIDs(ctx context.Context, ids []string) ([]P
 	}
 	marks, args := listArguments(ids)
 	rows := []PostStats{}
-	err := m.conn.QueryRowsCtx(ctx, &rows, fmt.Sprintf("select %s from %s where post_id in (%s)", postStatsRows, m.table, marks), args...)
+	err := m.conn.QueryRowsCtx(ctx, &rows, fmt.Sprintf("select %s from %s where post_id in (%s)", uuidColumns.Replace(postStatsRows), m.table, uuidMarks(marks)), args...)
 	return rows, err
 }
 

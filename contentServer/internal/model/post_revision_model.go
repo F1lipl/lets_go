@@ -18,32 +18,22 @@ type (
 		postRevisionModel
 		withSession(session sqlx.Session) PostRevisionModel
 		FindCardSnapshot(ctx context.Context, revisionID string) (*PostRevisionCardSnapshot, error)
-		FindPublicationVersions(ctx context.Context, ids []string) ([]PostPublicationVersion, error)
 	}
 
 	customPostRevisionModel struct {
-		*defaultPostRevisionModel
+		uuidModel[PostRevision]
 	}
 )
 
-type PostPublicationVersion struct {
-	RevisionId         string `db:"revision_id"`
-	PostId             string `db:"post_id"`
-	SourceDraftVersion uint64 `db:"source_draft_version"`
-}
-
-func (m *customPostRevisionModel) FindPublicationVersions(ctx context.Context, ids []string) ([]PostPublicationVersion, error) {
-	if len(ids) == 0 {
-		return []PostPublicationVersion{}, nil
+func (m *customPostRevisionModel) FindOneBySourceDraftId(ctx context.Context, id sql.NullString) (*PostRevision, error) {
+	raw, err := binaryUUID(id.String)
+	if err != nil {
+		return nil, err
 	}
-	marks, args := listArguments(ids)
-	rows := []PostPublicationVersion{}
-	err := m.conn.QueryRowsCtx(ctx, &rows, fmt.Sprintf("select revision_id,post_id,source_draft_version from %s where revision_id in (%s)", m.table, marks), args...)
-	return rows, err
+	return m.decode(newPostRevisionModel(m.conn).FindOneBySourceDraftId(ctx, sql.NullString{String: raw, Valid: true}))
 }
 
-// PostRevisionCardSnapshot loads only the fields required for a card. Reading
-// the full revision would also load document_json and plain_text.
+// PostRevisionCardSnapshot loads card fields without fetching the document from Kvrocks.
 type PostRevisionCardSnapshot struct {
 	RevisionID   string         `db:"revision_id"`
 	PostID       string         `db:"post_id"`
@@ -55,9 +45,17 @@ type PostRevisionCardSnapshot struct {
 
 // NewPostRevisionModel returns a model for the database table.
 func NewPostRevisionModel(conn sqlx.SqlConn) PostRevisionModel {
-	return &customPostRevisionModel{
-		defaultPostRevisionModel: newPostRevisionModel(conn),
-	}
+	base := newPostRevisionModel(conn)
+	return &customPostRevisionModel{uuidModel[PostRevision]{
+		conn: conn, table: base.table, raw: base, binaryKey: false,
+		fields: func(row *PostRevision) []*string {
+			ids := []*string{&row.PostId}
+			if row.SourceDraftId.Valid {
+				ids = append(ids, &row.SourceDraftId.String)
+			}
+			return ids
+		},
+	}}
 }
 
 func (m *customPostRevisionModel) withSession(session sqlx.Session) PostRevisionModel {
@@ -65,7 +63,7 @@ func (m *customPostRevisionModel) withSession(session sqlx.Session) PostRevision
 }
 
 func (m *customPostRevisionModel) FindCardSnapshot(ctx context.Context, revisionID string) (*PostRevisionCardSnapshot, error) {
-	query := fmt.Sprintf("SELECT revision_id,post_id,title,summary,cover_asset_id,published_at FROM %s WHERE revision_id=? LIMIT 1", m.table)
+	query := fmt.Sprintf("SELECT revision_id,BIN_TO_UUID(post_id) AS post_id,title,summary,cover_asset_id,published_at FROM %s WHERE revision_id=? LIMIT 1", m.table)
 	var row PostRevisionCardSnapshot
 	if err := m.conn.QueryRowCtx(ctx, &row, query, revisionID); err != nil {
 		if err == sqlx.ErrNotFound {
@@ -74,4 +72,12 @@ func (m *customPostRevisionModel) FindCardSnapshot(ctx context.Context, revision
 		return nil, err
 	}
 	return &row, nil
+}
+
+func (m *customPostRevisionModel) FindOneByPostIdRevisionNumber(ctx context.Context, postID string, number uint64) (*PostRevision, error) {
+	key, err := binaryUUID(postID)
+	if err != nil {
+		return nil, err
+	}
+	return m.decode(newPostRevisionModel(m.conn).FindOneByPostIdRevisionNumber(ctx, key, number))
 }

@@ -38,10 +38,10 @@ func TestPostReadQueriesMySQL(t *testing.T) {
 		cleanupCtx, done := context.WithTimeout(context.Background(), 10*time.Second)
 		defer done()
 		for _, query := range []string{
-			"DELETE FROM post_card_projection WHERE post_id=?",
-			"DELETE FROM post_stats WHERE post_id=?",
-			"DELETE FROM post_revision WHERE post_id=?",
-			"DELETE FROM post WHERE post_id=?",
+			"DELETE FROM post_card_projection WHERE post_id=UUID_TO_BIN(?)",
+			"DELETE FROM post_stats WHERE post_id=UUID_TO_BIN(?)",
+			"DELETE FROM post_revision WHERE post_id=UUID_TO_BIN(?)",
+			"DELETE FROM post WHERE post_id=UUID_TO_BIN(?)",
 		} {
 			if _, err := conn.ExecCtx(cleanupCtx, query, postIDString); err != nil {
 				t.Errorf("fixture cleanup: %v", err)
@@ -69,9 +69,9 @@ func TestPostReadQueriesMySQL(t *testing.T) {
 	first := &model.PostRevision{
 		RevisionId: firstID, PostId: postIDString, RevisionNumber: 1,
 		SourceDraftVersion: 1, Title: "first", Summary: "summary",
-		CoverAssetId:          sql.NullString{String: assetID, Valid: true},
-		DocumentSchemaVersion: 1, DocumentJson: `{"schemaVersion":1,"blocks":[]}`,
-		PublishedAt: time.Now().UTC().Truncate(time.Millisecond),
+		CoverAssetId: sql.NullString{String: assetID, Valid: true},
+		DocumentId:   domain.DocumentIDFor(`{"schemaVersion":1,"blocks":[]}`),
+		PublishedAt:  time.Now().UTC().Truncate(time.Millisecond),
 	}
 	if _, err := model.NewPostRevisionModel(conn).Insert(ctx, first); err != nil {
 		t.Fatal(err)
@@ -129,7 +129,7 @@ func TestPostReadQueriesMySQL(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := conn.ExecCtx(ctx,
-		"UPDATE post SET published_revision_id=?,revision_sequence=2,post_version=3 WHERE post_id=?",
+		"UPDATE post SET published_revision_id=?,revision_sequence=2,post_version=3 WHERE post_id=UUID_TO_BIN(?)",
 		secondID, postIDString); err != nil {
 		t.Fatal(err)
 	}
@@ -144,13 +144,13 @@ func TestPostReadQueriesMySQL(t *testing.T) {
 	if err != nil || got.RevisionId.String() != secondID {
 		t.Fatalf("read current revision without card = %+v, err = %v", got, err)
 	}
-	if _, err := conn.ExecCtx(ctx, "UPDATE post SET visibility=3,post_version=4 WHERE post_id=?", postIDString); err != nil {
+	if _, err := conn.ExecCtx(ctx, "UPDATE post SET visibility=3,post_version=4 WHERE post_id=UUID_TO_BIN(?)", postIDString); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, _, err := read(); !errors.Is(err, domain.ErrPostNotVisible) {
 		t.Fatalf("private post = %v", err)
 	}
-	if _, err := conn.ExecCtx(ctx, "UPDATE post SET lifecycle_status=4,deleted_at=NOW(3),post_version=5 WHERE post_id=?", postIDString); err != nil {
+	if _, err := conn.ExecCtx(ctx, "UPDATE post SET lifecycle_status=4,deleted_at=NOW(3),post_version=5 WHERE post_id=UUID_TO_BIN(?)", postIDString); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, _, err := read(); !errors.Is(err, domain.ErrPostNotFound) {

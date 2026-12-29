@@ -17,21 +17,21 @@ import (
 	"github.com/zeromicro/go-zero/core/logx"
 )
 
-type CreatePostLogic struct {
+type CreateDraftLogic struct {
 	logx.Logger
 	ctx    context.Context
 	svcCtx *svc.ServiceContext
 }
 
-func NewCreatePostLogic(ctx context.Context, svcCtx *svc.ServiceContext) *CreatePostLogic {
-	return &CreatePostLogic{
+func NewCreateDraftLogic(ctx context.Context, svcCtx *svc.ServiceContext) *CreateDraftLogic {
+	return &CreateDraftLogic{
 		Logger: logx.WithContext(ctx),
 		ctx:    ctx,
 		svcCtx: svcCtx,
 	}
 }
 
-func (l *CreatePostLogic) CreatePost(req *types.CreatePostRequest) (*types.CreatePostData, error) {
+func (l *CreateDraftLogic) CreateDraft(req *types.CreateDraftRequest) (*types.CreateDraftData, error) {
 	if req == nil {
 		return nil, ecode.New(ecode.InvalidRequest)
 	}
@@ -51,22 +51,19 @@ func (l *CreatePostLogic) CreatePost(req *types.CreatePostRequest) (*types.Creat
 	if err != nil {
 		return nil, err
 	}
-	post, err := domain.NewPost(authorID, visibility)
+	draft, err := domain.CreateNewPostDraft(authorID, visibility, content, time.Now())
 	if err != nil {
 		return nil, err
 	}
-	draft, err := domain.CreateNewPostDraft(post.PostID, content, post.CreatedAt)
-	if err != nil {
+	if err := storeDraftDocument(l.ctx, l.svcCtx.Documents, content); err != nil {
 		return nil, err
 	}
-	if err := respository.NewPostRepository().CreatePost(l.ctx, l.svcCtx.DB, post, draft); err != nil {
+	if err := respository.NewDraftRepository().CreateDraft(l.ctx, l.svcCtx.DB, draft); err != nil {
 		return nil, err
 	}
-	logCommittedPostOperation(l.ctx, "create_post", post.PostID.String(), authorID.String(),
-		logx.Field("postVersion", post.Version),
-		logx.Field("draftVersion", draft.Version))
-	return &types.CreatePostData{
-		PostId: post.PostID.String(), Status: "draft", PostVersion: post.Version,
-		DraftVersion: draft.Version, CreatedAt: post.CreatedAt.Format(time.RFC3339Nano),
-	}, nil
+	return draftCreated(draft), nil
+}
+
+func draftCreated(draft *domain.PostDraft) *types.CreateDraftData {
+	return &types.CreateDraftData{DraftId: draft.DraftID.String(), Status: "draft", DraftVersion: draft.Version, CreatedAt: draft.CreatedAt.Format(time.RFC3339Nano)}
 }

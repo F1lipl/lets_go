@@ -5,9 +5,9 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"sort"
 	"strings"
+	"time"
 
 	"contentserver/internal/domain"
 	"contentserver/internal/model"
@@ -18,19 +18,25 @@ import (
 
 var _ domain.PostRepositoryInterface = (*PostRepository)(nil)
 
-// PublishPost owns the transaction. apply must only perform in-memory domain work.
-// No result is exposed until commit succeeds.
-func (r *PostRepository) PublishPost(
-	ctx context.Context, conn sqlx.SqlConn, postID domain.PostID,
-	apply func(*domain.Post, *domain.PostDraft) (*domain.PostRevision, error),
-) (*domain.PublicationResult, error) {
-	if postID.IsZero() {
-		return nil, domain.ErrInvalidPostID
+// Find the immutable target before locking. For edits all writers needing both
+// rows lock the post first, then re-check the draft under its own lock.
+func (r *PostRepository) PublishPost(ctx context.Context, conn sqlx.SqlConn, id domain.DraftID, author domain.UserID, expectedPost, expectedDraft uint64) (*domain.PublicationResult, error) {
+	drafts := model.NewPostDraftModel(conn)
+	target, err := drafts.FindOne(ctx, id.String())
+	if errors.Is(err, model.ErrNotFound) {
+		return publishedResult(ctx, conn, id, author, expectedPost, expectedDraft)
 	}
-	if apply == nil {
-		return nil, fmt.Errorf("publication callback is nil")
+	if err != nil {
+		return nil, err
+	}
+	if target.AuthorId != author.String() {
+		return nil, domain.ErrPostOperationNotAllowed
 	}
 	eventID, err := uuid.NewV7()
+	if err != nil {
+		return nil, err
+	}
+	revisionID, err := domain.NewRevisionID()
 	if err != nil {
 		return nil, err
 	}
@@ -38,69 +44,87 @@ func (r *PostRepository) PublishPost(
 	err = conn.TransactCtx(ctx, func(ctx context.Context, session sqlx.Session) error {
 		txConn := sqlx.NewSqlConnFromSession(session)
 		postModel := model.NewPostModel(txConn)
-		row, err := postModel.FindOneForUpdate(ctx, postID.String())
-		if err != nil {
+		var post *domain.Post
+		var row *model.Post
+		if target.PostId.Valid {
+			stored, err := postModel.FindOneForUpdate(ctx, target.PostId.String)
 			if errors.Is(err, model.ErrNotFound) {
 				return domain.ErrPostNotFound
 			}
-			return err
-		}
-		draftRow, err := model.NewPostDraftModel(txConn).FindOneForUpdate(ctx, postID.String())
-		if err != nil {
-			if errors.Is(err, model.ErrNotFound) {
-				return domain.ErrDraftNotFound
+			if err != nil {
+				return err
 			}
-			return err
+			row = stored
+			post, err = restorePost(row)
+			if err != nil {
+				return err
+			}
+			if err = post.CanManage(author); err != nil {
+				return err
+			}
 		}
-		post, err := restorePost(row)
+		locked, err := model.NewPostDraftModel(txConn).FindOneForUpdate(ctx, id.String())
+		if errors.Is(err, model.ErrNotFound) {
+			return domain.ErrDraftNotFound
+		}
 		if err != nil {
 			return err
 		}
-		draft, err := restoreDraft(draftRow)
+		draft, err := restoreDraft(locked)
 		if err != nil {
 			return err
 		}
-		revision, err := apply(post, draft)
+		if err = draft.CheckVersion(author, expectedDraft); err != nil {
+			return err
+		}
+		if locked.PostId != target.PostId {
+			return domain.ErrDraftPostMismatch
+		}
+		if post == nil {
+			post, err = domain.NewPost(author, draft.Visibility)
+			if err != nil {
+				return err
+			}
+			row = &model.Post{PostId: post.PostID.String(), AuthorId: author.String(), Visibility: uint64(post.Visibility), AvailabilityStatus: post.AvailabilityStatus}
+		}
+		if expectedPost != post.Version {
+			return domain.ErrPostVersionConflict
+		}
+		postID := post.PostID
+		revision, err := post.Publish(author, draft, revisionID, time.Now().UTC().Truncate(time.Millisecond))
 		if err != nil {
 			return err
 		}
-		// Check callback output before performing any writes.
-		if revision == nil || post.PublishedRevisionID == nil ||
-			revision.PostId != postID || post.PostID != postID ||
-			post.AuthorID.String() != row.AuthorId ||
-			revision.RevisionId.IsZero() || *post.PublishedRevisionID != revision.RevisionId ||
-			revision.RevisionNumber != row.RevisionSequence+1 ||
-			post.RevisionSequence != revision.RevisionNumber ||
-			post.Version != row.PostVersion+1 ||
-			post.LifecycleStatus != domain.LifecyclePublished ||
-			post.FirstPublishedAt == nil || post.LastPublishedAt == nil ||
-			revision.SourceDraftVersion != draftRow.DraftVersion {
-			return fmt.Errorf("invalid publication callback result")
-		}
-		if err := checkPublicationAssets(ctx, txConn, postID.String(), row.AuthorId, revision); err != nil {
+		if err := checkPublicationAssets(ctx, txConn, id.String(), row.AuthorId, revision); err != nil {
 			return err
 		}
-		if _, err := model.NewPostRevisionModel(txConn).Insert(ctx, revisionRow(revision)); err != nil {
-			return err
-		}
-		if err := publishRevisionTags(ctx, txConn, revision, row.AuthorId); err != nil {
-			return err
-		}
-		row.PublishedRevisionId = sql.NullString{String: revision.RevisionId.String(), Valid: true}
+		row.PublishedRevisionId = sql.NullString{String: revisionID.String(), Valid: true}
 		row.RevisionSequence = post.RevisionSequence
 		row.PostVersion = post.Version
 		row.LifecycleStatus = uint64(post.LifecycleStatus)
 		row.FirstPublishedAt = sql.NullTime{Time: *post.FirstPublishedAt, Valid: true}
 		row.LastPublishedAt = sql.NullTime{Time: *post.LastPublishedAt, Valid: true}
-		if err := postModel.Update(ctx, row); err != nil {
+		if !target.PostId.Valid {
+			if _, err := postModel.Insert(ctx, row); err != nil {
+				return err
+			}
+		} else if err := postModel.Update(ctx, row); err != nil {
 			return err
 		}
-
+		snapshot := revisionRow(revision)
+		snapshot.SourceDraftId = sql.NullString{String: id.String(), Valid: true}
+		snapshot.PublishedPostVersion = sql.NullInt64{Int64: int64(post.Version), Valid: true}
+		if _, err := model.NewPostRevisionModel(txConn).Insert(ctx, snapshot); err != nil {
+			return err
+		}
+		if err := publishRevisionTags(ctx, txConn, revision, row.AuthorId); err != nil {
+			return err
+		}
 		// Retain immutable resource references; downstream projections use revision data,
 		// never the mutable draft. Cover is retained even if the draft projection is empty.
 		if _, err := txConn.ExecCtx(ctx,
 			"INSERT INTO content_asset_ref (owner_type,owner_id,usage_type,block_id,asset_id,sort_order,source_version) SELECT 2,?,usage_type,block_id,asset_id,sort_order,? FROM content_asset_ref WHERE owner_type=1 AND owner_id=? AND usage_type=2",
-			revision.RevisionId.String(), post.Version, postID.String()); err != nil {
+			revision.RevisionId.String(), post.Version, id.String()); err != nil {
 			return err
 		}
 		if revision.Cover != nil {
@@ -128,13 +152,54 @@ func (r *PostRepository) PublishPost(
 			eventID.String(), postID.String(), string(payload), revision.PublishedAt); err != nil {
 			return err
 		}
+		if err := removeDraft(ctx, txConn, id.String()); err != nil {
+			return err
+		}
 		result = &domain.PublicationResult{PostID: postID, RevisionID: revision.RevisionId, RevisionNumber: revision.RevisionNumber, PostVersion: post.Version, PublishedAt: revision.PublishedAt}
 		return nil
 	})
+	if errors.Is(err, domain.ErrDraftNotFound) {
+		return publishedResult(ctx, conn, id, author, expectedPost, expectedDraft)
+	}
 	if err != nil {
 		return nil, err
 	}
 	return result, nil
+}
+
+// A committed publish consumes its draft. An exact retry returns that snapshot
+// even if the author has subsequently published another edit.
+func publishedResult(ctx context.Context, conn sqlx.SqlConn, id domain.DraftID, author domain.UserID, expectedPost, expectedDraft uint64) (*domain.PublicationResult, error) {
+	rev, err := model.NewPostRevisionModel(conn).FindOneBySourceDraftId(ctx, sql.NullString{String: id.String(), Valid: true})
+	if errors.Is(err, model.ErrNotFound) {
+		return nil, domain.ErrDraftNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	row, err := model.NewPostModel(conn).FindOne(ctx, rev.PostId)
+	if err != nil {
+		return nil, err
+	}
+	post, err := restorePost(row)
+	if err != nil {
+		return nil, err
+	}
+	if err := post.CanManage(author); err != nil {
+		return nil, err
+	}
+	if rev.SourceDraftVersion != expectedDraft {
+		return nil, domain.ErrDraftVersionConflict
+	}
+	if !rev.PublishedPostVersion.Valid || uint64(rev.PublishedPostVersion.Int64) != expectedPost+1 {
+		return nil, domain.ErrPostVersionConflict
+	}
+	revisionID, err := domain.ParseRevisionID(rev.RevisionId)
+	if err != nil {
+		return nil, err
+	}
+	return &domain.PublicationResult{PostID: post.PostID, RevisionID: revisionID, RevisionNumber: rev.RevisionNumber,
+		PostVersion: uint64(rev.PublishedPostVersion.Int64), PublishedAt: rev.PublishedAt, Replayed: true}, nil
 }
 
 func publishRevisionTags(ctx context.Context, conn sqlx.SqlConn, revision *domain.PostRevision, authorID string) error {
@@ -177,12 +242,12 @@ func publishRevisionTags(ctx context.Context, conn sqlx.SqlConn, revision *domai
 
 // Draft resource references must be maintained in the same transaction as its version.
 // Shared row locks keep resources available until the revision references are committed.
-func checkPublicationAssets(ctx context.Context, conn sqlx.SqlConn, postID, authorID string, revision *domain.PostRevision) error {
+func checkPublicationAssets(ctx context.Context, conn sqlx.SqlConn, draftID, authorID string, revision *domain.PostRevision) error {
 	var refs []struct {
 		AssetID       string `db:"asset_id"`
 		SourceVersion uint64 `db:"source_version"`
 	}
-	if err := conn.QueryRowsCtx(ctx, &refs, "SELECT asset_id,source_version FROM content_asset_ref WHERE owner_type=1 AND owner_id=? AND usage_type=2", postID); err != nil {
+	if err := conn.QueryRowsCtx(ctx, &refs, "SELECT asset_id,source_version FROM content_asset_ref WHERE owner_type=1 AND owner_id=? AND usage_type=2", draftID); err != nil {
 		return err
 	}
 	// Do not silently publish incomplete image references when draft persistence

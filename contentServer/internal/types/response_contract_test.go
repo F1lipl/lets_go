@@ -10,7 +10,8 @@ func TestBusinessResponsesUseEnvelopeAndSeparateData(t *testing.T) {
 		response any
 		data     any
 	}{
-		{CreatePostResponse{}, CreatePostData{}},
+		{CreateDraftResponse{}, CreateDraftData{}},
+ {DiscardDraftResponse{},DiscardDraftData{}},
 		{GetPostDraftResponse{}, GetPostDraftData{}},
 		{SavePostDraftResponse{}, SavePostDraftData{}},
 		{PublishPostResponse{}, PublishPostData{}},

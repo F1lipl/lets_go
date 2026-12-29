@@ -9,10 +9,12 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"os"
 	"strings"
 	"time"
 
 	"contentserver/internal/config"
+	"contentserver/internal/documentstore"
 	"contentserver/internal/event"
 	"contentserver/internal/handler"
 	"contentserver/internal/respository"
@@ -42,6 +44,11 @@ func main() {
 	defer server.Stop()
 
 	ctx := svc.NewServiceContext(c)
+	documents, err := documentstore.Open(c.Kvrocks, strings.TrimSpace(os.Getenv("CONTENT_DOCUMENT_ROOT")))
+	if err != nil {
+		log.Fatal(err)
+	}
+	ctx.Documents = documents
 	registry, err := event.NewConsumerRegistry(map[string][]string{
 		"PostPublished": {"post_card"},
 	})

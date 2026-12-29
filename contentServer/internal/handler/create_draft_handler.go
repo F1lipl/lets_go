@@ -12,17 +12,17 @@ import (
 	"github.com/zeromicro/go-zero/rest/httpx"
 )
 
-func CreatePostHandler(svcCtx *svc.ServiceContext) http.HandlerFunc {
+func CreateDraftHandler(svcCtx *svc.ServiceContext) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		r.Body = http.MaxBytesReader(w, r.Body, maxDraftWriteRequestBytes)
-		var req types.CreatePostRequest
+		var req types.CreateDraftRequest
 		if err := httpx.Parse(r, &req); err != nil {
 			writeInvalidRequest(r.Context(), w, err)
 			return
 		}
 
-		l := logic.NewCreatePostLogic(r.Context(), svcCtx)
-		data, err := l.CreatePost(&req)
+		l := logic.NewCreateDraftLogic(r.Context(), svcCtx)
+		data, err := l.CreateDraft(&req)
 		writeBusinessResponse(r.Context(), w, data, err)
 	}
 }

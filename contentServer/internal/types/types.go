@@ -81,6 +81,29 @@ type CoverView struct {
 	LargeUrl     string  `json:"largeUrl,optional"`
 }
 
+type CreateDraftData struct {
+	DraftId      string `json:"draftId"`
+	Status       string `json:"status"`
+	DraftVersion uint64 `json:"draftVersion"`
+	CreatedAt    string `json:"createdAt"`
+}
+
+type CreateDraftRequest struct {
+	Visibility string       `json:"visibility"`
+	Title      string       `json:"title,optional"`
+	Summary    string       `json:"summary,optional"`
+	Cover      CoverInput   `json:"cover,optional"`
+	Document   PostDocument `json:"document"`
+	TagNames   []string     `json:"tagNames,optional"`
+}
+
+type CreateDraftResponse struct {
+	ErrorCode int             `json:"errorCode"`
+	Message   string          `json:"message"`
+	Data      CreateDraftData `json:"data,omitempty"`
+	RequestId string          `json:"requestId,omitempty"`
+}
+
 type CreateImageUploadData struct {
 	AssetId   string `json:"assetId"`
 	Status    string `json:"status"`
@@ -102,31 +125,8 @@ type CreateImageUploadResponse struct {
 	RequestId string                `json:"requestId,omitempty"`
 }
 
-type CreatePostData struct {
-	PostId       string `json:"postId"`
-	Status       string `json:"status"`
-	PostVersion  uint64 `json:"postVersion"`
-	DraftVersion uint64 `json:"draftVersion"`
-	CreatedAt    string `json:"createdAt"`
-}
-
-type CreatePostRequest struct {
-	Visibility string       `json:"visibility"`
-	Title      string       `json:"title,optional"`
-	Summary    string       `json:"summary,optional"`
-	Cover      CoverInput   `json:"cover,optional"`
-	Document   PostDocument `json:"document"`
-	TagNames   []string     `json:"tagNames,optional"`
-}
-
-type CreatePostResponse struct {
-	ErrorCode int            `json:"errorCode"`
-	Message   string         `json:"message"`
-	Data      CreatePostData `json:"data,omitempty"`
-	RequestId string         `json:"requestId,omitempty"`
-}
-
 type CreatorPostCard struct {
+	DraftId               string    `json:"draftId,optional"`
 	PostId                string    `json:"postId"`
 	Title                 string    `json:"title"`
 	Summary               string    `json:"summary"`
@@ -178,6 +178,27 @@ type DeletePostResponse struct {
 	RequestId string         `json:"requestId,omitempty"`
 }
 
+type DiscardDraftData struct {
+	DraftId string `json:"draftId"`
+}
+
+type DiscardDraftRequest struct {
+	DraftId              string `path:"draftId"`
+	ExpectedDraftVersion uint64 `form:"expectedDraftVersion"`
+}
+
+type DiscardDraftResponse struct {
+	ErrorCode int              `json:"errorCode"`
+	Message   string           `json:"message"`
+	Data      DiscardDraftData `json:"data,omitempty"`
+	RequestId string           `json:"requestId,omitempty"`
+}
+
+type EditPostRequest struct {
+	PostId              string `path:"postId"`
+	ExpectedPostVersion uint64 `json:"expectedPostVersion"`
+}
+
 type GetPostData struct {
 	PostId         string      `json:"postId"`
 	AuthorId       string      `json:"authorId"`
@@ -201,22 +222,24 @@ type GetPostData struct {
 }
 
 type GetPostDraftData struct {
-	PostId       string      `json:"postId"`
-	Status       string      `json:"status"`
-	Visibility   string      `json:"visibility"`
-	Title        string      `json:"title"`
-	Summary      string      `json:"summary"`
-	HasCover     bool        `json:"hasCover"`
-	Cover        CoverView   `json:"cover"`
-	Document     interface{} `json:"document"`
-	TagNames     []string    `json:"tagNames"`
-	PostVersion  uint64      `json:"postVersion"`
-	DraftVersion uint64      `json:"draftVersion"`
-	UpdatedAt    string      `json:"updatedAt"`
+	DraftId        string      `json:"draftId"`
+	BaseRevisionId string      `json:"baseRevisionId,optional"`
+	PostId         string      `json:"postId"`
+	Status         string      `json:"status"`
+	Visibility     string      `json:"visibility"`
+	Title          string      `json:"title"`
+	Summary        string      `json:"summary"`
+	HasCover       bool        `json:"hasCover"`
+	Cover          CoverView   `json:"cover"`
+	Document       interface{} `json:"document"`
+	TagNames       []string    `json:"tagNames"`
+	PostVersion    uint64      `json:"postVersion"`
+	DraftVersion   uint64      `json:"draftVersion"`
+	UpdatedAt      string      `json:"updatedAt"`
 }
 
 type GetPostDraftRequest struct {
-	PostId string `path:"postId"`
+	DraftId string `path:"draftId"`
 }
 
 type GetPostDraftResponse struct {
@@ -309,8 +332,8 @@ type PublishPostData struct {
 }
 
 type PublishPostRequest struct {
-	PostId               string `path:"postId"`
-	ExpectedPostVersion  uint64 `json:"expectedPostVersion"`
+	DraftId              string `path:"draftId"`
+	ExpectedPostVersion  uint64 `json:"expectedPostVersion,optional"`
 	ExpectedDraftVersion uint64 `json:"expectedDraftVersion"`
 }
 
@@ -346,14 +369,15 @@ type ReadinessResponse struct {
 }
 
 type SavePostDraftData struct {
-	PostId       string `json:"postId"`
+	DraftId      string `json:"draftId"`
 	DraftVersion uint64 `json:"draftVersion"`
 	UpdatedAt    string `json:"updatedAt"`
 }
 
 type SavePostDraftRequest struct {
-	PostId               string       `path:"postId"`
+	DraftId              string       `path:"draftId"`
 	ExpectedDraftVersion uint64       `json:"expectedDraftVersion"`
+	Visibility           string       `json:"visibility,optional"`
 	Title                string       `json:"title,optional"`
 	Summary              string       `json:"summary,optional"`
 	Cover                CoverInput   `json:"cover,optional"`

@@ -3,6 +3,15 @@ PostSupplementLookupTimeoutMs: 200
 Host: 0.0.0.0
 Port: 8888
 
+# 帖子正文独立存储。启动时检查连接，不设置正文过期时间。
+Kvrocks:
+  Host: 127.0.0.1:6666
+  Type: node
+  Protocol: 2
+  DisableIdentity: true
+  NonBlock: false
+  PingTimeout: 3s
+
 Log:
   ServiceName: content-server-api
   Mode: file

@@ -20,15 +20,16 @@ var (
 	postDraftFieldNames          = builder.RawFieldNames(&PostDraft{})
 	postDraftRows                = strings.Join(postDraftFieldNames, ",")
 	postDraftRowsExpectAutoSet   = strings.Join(stringx.Remove(postDraftFieldNames, "`create_at`", "`create_time`", "`created_at`", "`update_at`", "`update_time`", "`updated_at`"), ",")
-	postDraftRowsWithPlaceHolder = strings.Join(stringx.Remove(postDraftFieldNames, "`post_id`", "`create_at`", "`create_time`", "`created_at`", "`update_at`", "`update_time`", "`updated_at`"), "=?,") + "=?"
+	postDraftRowsWithPlaceHolder = strings.Join(stringx.Remove(postDraftFieldNames, "`draft_id`", "`create_at`", "`create_time`", "`created_at`", "`update_at`", "`update_time`", "`updated_at`"), "=?,") + "=?"
 )
 
 type (
 	postDraftModel interface {
 		Insert(ctx context.Context, data *PostDraft) (sql.Result, error)
-		FindOne(ctx context.Context, postId string) (*PostDraft, error)
+		FindOne(ctx context.Context, draftId string) (*PostDraft, error)
+		FindOneByPostId(ctx context.Context, postId sql.NullString) (*PostDraft, error)
 		Update(ctx context.Context, data *PostDraft) error
-		Delete(ctx context.Context, postId string) error
+		Delete(ctx context.Context, draftId string) error
 	}
 
 	defaultPostDraftModel struct {
@@ -37,22 +38,24 @@ type (
 	}
 
 	PostDraft struct {
-		PostId                string          `db:"post_id"`
-		DraftVersion          uint64          `db:"draft_version"`
-		Title                 string          `db:"title"`
-		Summary               string          `db:"summary"`
-		CoverAssetId          sql.NullString  `db:"cover_asset_id"`
-		CoverFocusX           sql.NullFloat64 `db:"cover_focus_x"`
-		CoverFocusY           sql.NullFloat64 `db:"cover_focus_y"`
-		CoverCropStyle        string          `db:"cover_crop_style"`
-		DocumentSchemaVersion uint64          `db:"document_schema_version"`
-		DocumentJson          string          `db:"document_json"`
-		TagNamesJson          string          `db:"tag_names_json"`
-		PlainText             string          `db:"plain_text"`
-		BlockCount            uint64          `db:"block_count"`
-		ImageCount            uint64          `db:"image_count"`
-		CreatedAt             time.Time       `db:"created_at"`
-		UpdatedAt             time.Time       `db:"updated_at"`
+		DraftId        string          `db:"draft_id"`
+		AuthorId       string          `db:"author_id"`
+		PostId         sql.NullString  `db:"post_id"`
+		BaseRevisionId sql.NullString  `db:"base_revision_id"`
+		Visibility     uint64          `db:"visibility"`
+		DraftVersion   uint64          `db:"draft_version"`
+		Title          string          `db:"title"`
+		Summary        string          `db:"summary"`
+		CoverAssetId   sql.NullString  `db:"cover_asset_id"`
+		CoverFocusX    sql.NullFloat64 `db:"cover_focus_x"`
+		CoverFocusY    sql.NullFloat64 `db:"cover_focus_y"`
+		CoverCropStyle string          `db:"cover_crop_style"`
+		DocumentId     string          `db:"document_id"`
+		TagNamesJson   string          `db:"tag_names_json"`
+		BlockCount     uint64          `db:"block_count"`
+		ImageCount     uint64          `db:"image_count"`
+		CreatedAt      time.Time       `db:"created_at"`
+		UpdatedAt      time.Time       `db:"updated_at"`
 	}
 )
 
@@ -63,15 +66,29 @@ func newPostDraftModel(conn sqlx.SqlConn) *defaultPostDraftModel {
 	}
 }
 
-func (m *defaultPostDraftModel) Delete(ctx context.Context, postId string) error {
-	query := fmt.Sprintf("delete from %s where `post_id` = ?", m.table)
-	_, err := m.conn.ExecCtx(ctx, query, postId)
+func (m *defaultPostDraftModel) Delete(ctx context.Context, draftId string) error {
+	query := fmt.Sprintf("delete from %s where `draft_id` = ?", m.table)
+	_, err := m.conn.ExecCtx(ctx, query, draftId)
 	return err
 }
 
-func (m *defaultPostDraftModel) FindOne(ctx context.Context, postId string) (*PostDraft, error) {
-	query := fmt.Sprintf("select %s from %s where `post_id` = ? limit 1", postDraftRows, m.table)
+func (m *defaultPostDraftModel) FindOne(ctx context.Context, draftId string) (*PostDraft, error) {
+	query := fmt.Sprintf("select %s from %s where `draft_id` = ? limit 1", postDraftRows, m.table)
 	var resp PostDraft
+	err := m.conn.QueryRowCtx(ctx, &resp, query, draftId)
+	switch err {
+	case nil:
+		return &resp, nil
+	case sqlx.ErrNotFound:
+		return nil, ErrNotFound
+	default:
+		return nil, err
+	}
+}
+
+func (m *defaultPostDraftModel) FindOneByPostId(ctx context.Context, postId sql.NullString) (*PostDraft, error) {
+	var resp PostDraft
+	query := fmt.Sprintf("select %s from %s where `post_id` = ? limit 1", postDraftRows, m.table)
 	err := m.conn.QueryRowCtx(ctx, &resp, query, postId)
 	switch err {
 	case nil:
@@ -84,14 +101,14 @@ func (m *defaultPostDraftModel) FindOne(ctx context.Context, postId string) (*Po
 }
 
 func (m *defaultPostDraftModel) Insert(ctx context.Context, data *PostDraft) (sql.Result, error) {
-	query := fmt.Sprintf("insert into %s (%s) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", m.table, postDraftRowsExpectAutoSet)
-	ret, err := m.conn.ExecCtx(ctx, query, data.PostId, data.DraftVersion, data.Title, data.Summary, data.CoverAssetId, data.CoverFocusX, data.CoverFocusY, data.CoverCropStyle, data.DocumentSchemaVersion, data.DocumentJson, data.TagNamesJson, data.PlainText, data.BlockCount, data.ImageCount)
+	query := fmt.Sprintf("insert into %s (%s) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", m.table, postDraftRowsExpectAutoSet)
+	ret, err := m.conn.ExecCtx(ctx, query, data.DraftId, data.AuthorId, data.PostId, data.BaseRevisionId, data.Visibility, data.DraftVersion, data.Title, data.Summary, data.CoverAssetId, data.CoverFocusX, data.CoverFocusY, data.CoverCropStyle, data.DocumentId, data.TagNamesJson, data.BlockCount, data.ImageCount)
 	return ret, err
 }
 
-func (m *defaultPostDraftModel) Update(ctx context.Context, data *PostDraft) error {
-	query := fmt.Sprintf("update %s set %s where `post_id` = ?", m.table, postDraftRowsWithPlaceHolder)
-	_, err := m.conn.ExecCtx(ctx, query, data.DraftVersion, data.Title, data.Summary, data.CoverAssetId, data.CoverFocusX, data.CoverFocusY, data.CoverCropStyle, data.DocumentSchemaVersion, data.DocumentJson, data.TagNamesJson, data.PlainText, data.BlockCount, data.ImageCount, data.PostId)
+func (m *defaultPostDraftModel) Update(ctx context.Context, newData *PostDraft) error {
+	query := fmt.Sprintf("update %s set %s where `draft_id` = ?", m.table, postDraftRowsWithPlaceHolder)
+	_, err := m.conn.ExecCtx(ctx, query, newData.AuthorId, newData.PostId, newData.BaseRevisionId, newData.Visibility, newData.DraftVersion, newData.Title, newData.Summary, newData.CoverAssetId, newData.CoverFocusX, newData.CoverFocusY, newData.CoverCropStyle, newData.DocumentId, newData.TagNamesJson, newData.BlockCount, newData.ImageCount, newData.DraftId)
 	return err
 }
 

@@ -44,15 +44,28 @@ func restorePost(row *model.Post) (*domain.Post, error) {
 }
 
 func restoreDraft(row *model.PostDraft) (*domain.PostDraft, error) {
-	id, err := domain.ParsePostID(row.PostId)
+	id, err := domain.ParseDraftID(row.DraftId)
 	if err != nil {
 		return nil, err
 	}
 	draft := &domain.PostDraft{
-		PostID: id, Title: row.Title, Summary: row.Summary, Document: row.DocumentJson,
-		DocumentSchemaVersion: row.DocumentSchemaVersion, PlainText: row.PlainText,
+		DraftID: id, Visibility: domain.Visibility(row.Visibility), Title: row.Title, Summary: row.Summary, DocumentID: row.DocumentId,
 		BlockCount: row.BlockCount, ImageCount: row.ImageCount,
 		Version: row.DraftVersion, CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt,
+	}
+	draft.AuthorID, err = domain.ParseUserID(row.AuthorId)
+	if err != nil {
+		return nil, err
+	}
+	if row.PostId.Valid {
+		draft.PostID, err = domain.ParsePostID(row.PostId.String)
+		if err != nil {
+			return nil, err
+		}
+		draft.BaseRevisionID, err = domain.ParseRevisionID(row.BaseRevisionId.String)
+		if err != nil {
+			return nil, err
+		}
 	}
 	if row.CoverAssetId.Valid {
 		assetID, err := domain.ParseAssetID(row.CoverAssetId.String)
@@ -71,8 +84,7 @@ func revisionRow(revision *domain.PostRevision) *model.PostRevision {
 	row := &model.PostRevision{
 		RevisionId: revision.RevisionId.String(), PostId: revision.PostId.String(),
 		RevisionNumber: revision.RevisionNumber, SourceDraftVersion: revision.SourceDraftVersion,
-		Title: revision.Title, Summary: revision.Summary, DocumentJson: revision.Document,
-		DocumentSchemaVersion: revision.DocumentSchemaVersion, PlainText: revision.PlainText,
+		Title: revision.Title, Summary: revision.Summary, DocumentId: revision.DocumentID,
 		BlockCount: revision.BlockCount, ImageCount: revision.ImageCount, PublishedAt: revision.PublishedAt,
 	}
 	if revision.Cover != nil {
