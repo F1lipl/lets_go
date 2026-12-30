@@ -12,7 +12,6 @@ import (
 type ServiceContext struct {
 	Config           config.Config
 	Redis            *redis.Redis
-	Sqlconn          sqlx.SqlConn
 	InteractionModel model.UserContentInteractionModel
 	SingleFlight     syncx.SingleFlight
 }
@@ -22,7 +21,6 @@ func NewServiceContext(c config.Config) *ServiceContext {
 	return &ServiceContext{
 		Config:           c,
 		Redis:            redis.MustNewRedis(c.InterestRedis),
-		Sqlconn:          conn,
 		InteractionModel: model.NewUserContentInteractionModel(conn),
 		SingleFlight:     syncx.NewSingleFlight(),
 	}

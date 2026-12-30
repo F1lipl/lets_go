@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	"interestserver/internal/event"
 	"interestserver/relay/internal/svc"
@@ -15,46 +16,90 @@ import (
 
 type OutboxHandler struct {
 	canal.DummyEventHandler
-	WorkerPool *WorkerPool
+	pool   *WorkerPool
+	notify chan struct{}
 }
 
 func NewOutboxHandler(sc *svc.ServiceContext) *OutboxHandler {
 	return &OutboxHandler{
-		WorkerPool: newWorkerPool(8, 256, sc.Config.KafkaCfg.Topic, sc.KafkaCountPublisher),
+		pool:   newWorkerPool(sc.Config.Dispatch, sc.Config.KafkaCfg.Topic, sc.KafkaCountPublisher, sc.Outbox),
+		notify: make(chan struct{}, 1),
 	}
 }
 
-// Stop 等待已接收的任务结束。调用方应在此后再关闭共享的 Kafka Publisher。
-func (h *OutboxHandler) Stop() error {
-	return h.WorkerPool.Stop()
-}
-
+// 通知可以合并，事件本身保存在 Outbox。回写 published_at 的 UPDATE 不触发调度。
 func (h *OutboxHandler) OnRow(e *canal.RowsEvent) error {
-	if e.Action != canal.InsertAction {
-		return nil
-	}
-	idx := e.Table.FindColumn("payload")
-	if idx < 0 {
-		return fmt.Errorf("table %s has no payload column", e.Table)
-	}
-	// 先校验整批，避免到最后一行才发现 JSON 格式有误。
-	msgs := make([]*message.Message, len(e.Rows))
-	for i, row := range e.Rows {
-		if idx >= len(row) {
-			return fmt.Errorf("outbox row %d: missing payload", i)
+	if e.Action == canal.InsertAction {
+		select {
+		case h.notify <- struct{}{}:
+		default:
 		}
-		raw, ok := row[idx].(string)
-		if !ok {
-			return fmt.Errorf("outbox row %d: unexpected payload type %T", i, row[idx])
+	}
+	return nil
+}
+
+// Run 只调用一次。首次扫描覆盖停机期间的积压，定时扫描补偿遗漏的通知。
+func (h *OutboxHandler) Run(ctx context.Context) (err error) {
+	p := h.pool
+	p.start(ctx)
+	defer func() { err = errors.Join(err, p.stop()) }()
+	ticker := time.NewTicker(p.cfg.ScanInterval)
+	defer ticker.Stop()
+	for {
+		if err := h.scan(ctx); err != nil {
+			if ctx.Err() != nil && errors.Is(err, ctx.Err()) {
+				return nil
+			}
+			return err
 		}
-		msg, err := makeMessage([]byte(raw))
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-p.failed.Done():
+			return nil // stop 返回具体错误
+		case <-h.notify:
+		case <-ticker.C:
+		}
+	}
+}
+
+func (h *OutboxHandler) scan(ctx context.Context) error {
+	p := h.pool
+	var after uint64
+	for {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if p.failed.Err() != nil {
+			return nil
+		}
+		// 查询前清理已确认项，避免查询过程中刚回写的旧行再次入队。
+		p.reap()
+		// 中途取消 MySQL 查询会关闭连接，影响停机时最后一批回写。
+		readCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		rows, err := p.outbox.Pending(readCtx, after, p.cfg.BatchSize)
+		cancel()
 		if err != nil {
-			return fmt.Errorf("outbox row %d: %w", i, err)
+			p.fail(fmt.Errorf("read pending outbox: %w", err))
+			return nil
 		}
-		msgs[i] = msg
+		for _, row := range rows {
+			after = row.ID
+			if _, ok := p.active[row.ID]; ok {
+				continue
+			}
+			msg, err := makeMessage(row.Payload)
+			if err != nil {
+				return fmt.Errorf("invalid outbox row %d: %w", row.ID, err)
+			}
+			if err := p.submit(ctx, job{id: row.ID, msg: msg}); err != nil {
+				return err
+			}
+		}
+		if len(rows) < p.cfg.BatchSize {
+			return nil
+		}
 	}
-	// Canal 按顺序调用 OnRow，整批收到投递结果后才能向它返回成功。
-	return h.publishBatch(context.Background(), msgs)
 }
 
 func makeMessage(payload []byte) (*message.Message, error) {
@@ -68,24 +113,4 @@ func makeMessage(payload []byte) (*message.Message, error) {
 	msg := message.NewMessage(ev.EventID, payload)
 	msg.Metadata.Set("content_id", ev.ContentID)
 	return msg, nil
-}
-
-func (h *OutboxHandler) publishBatch(ctx context.Context, msgs []*message.Message) error {
-	pending := make([]<-chan error, 0, len(msgs))
-	var firstErr error
-	for i, msg := range msgs {
-		done, err := h.WorkerPool.Submit(ctx, msg)
-		if err != nil {
-			firstErr = fmt.Errorf("submit row %d: %w", i, err)
-			break
-		}
-		pending = append(pending, done)
-	}
-	// 即使中途提交失败，也要等之前已经入队的任务全部返回。
-	for i, done := range pending {
-		if err := <-done; err != nil && firstErr == nil {
-			firstErr = fmt.Errorf("outbox row %d: %w", i, err)
-		}
-	}
-	return firstErr
 }

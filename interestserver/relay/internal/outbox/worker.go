@@ -5,52 +5,80 @@ import (
 	"errors"
 	"fmt"
 	"hash/fnv"
+	"log"
 	"sync"
+	"time"
+
+	"interestserver/relay/internal/config"
+	"interestserver/relay/internal/model"
 
 	"github.com/ThreeDotsLabs/watermill/message"
+	"github.com/cenkalti/backoff/v5"
 )
 
-var ErrStopped = errors.New("outbox worker pool stopped")
-
 type job struct {
-	msg  *message.Message
-	done chan error
+	id  uint64
+	msg *message.Message
 }
 
 type WorkerPool struct {
 	queues    []chan job
-	topic     string
 	publisher message.Publisher
+	topic     string
+	outbox    model.CountOutboxModel
+	cfg       config.DispatchConfig
+	acks      chan uint64
+	workers   sync.WaitGroup
+	flushed   chan struct{}
+	failed    context.Context
+	fail      context.CancelCauseFunc
 
-	// 发布失败时通知所有分片。正常停机时仍要把队列发完。
-	failed context.Context
-	fail   context.CancelCauseFunc
-
-	stopping chan struct{}
-	gate     sync.RWMutex
-	once     sync.Once
-	workers  sync.WaitGroup
+	// 只有调度协程修改 active。确认协程先记下已完成的 id，下一页查询前再移除。
+	active    map[uint64]struct{}
+	mu        sync.Mutex
+	completed []uint64
 }
 
-func newWorkerPool(n, size int, topic string, pub message.Publisher) *WorkerPool {
-	if n <= 0 || size < 0 {
-		panic("invalid outbox worker count or queue size")
-	}
+func newWorkerPool(cfg config.DispatchConfig, topic string, pub message.Publisher, outbox model.CountOutboxModel) *WorkerPool {
 	ctx, cancel := context.WithCancelCause(context.Background())
 	p := &WorkerPool{
-		queues:    make([]chan job, n),
-		topic:     topic,
-		publisher: pub,
-		failed:    ctx,
-		fail:      cancel,
-		stopping:  make(chan struct{}),
+		cfg: cfg, topic: topic, publisher: pub, outbox: outbox,
+		queues: make([]chan job, cfg.Workers), acks: make(chan uint64, cfg.BatchSize),
+		flushed: make(chan struct{}), failed: ctx, fail: cancel, active: make(map[uint64]struct{}),
 	}
 	for i := range p.queues {
-		q := make(chan job, size)
-		p.queues[i] = q
-		p.workers.Go(func() { p.run(q) })
+		p.queues[i] = make(chan job, cfg.QueueSize)
 	}
 	return p
+}
+
+func (p *WorkerPool) start(ctx context.Context) {
+	go p.confirm(ctx)
+	for _, q := range p.queues {
+		p.workers.Go(func() {
+			for j := range q {
+				if p.failed.Err() != nil {
+					return
+				}
+				err := retry(ctx, func() error {
+					if cause := context.Cause(p.failed); cause != nil {
+						return backoff.Permanent(cause)
+					}
+					return p.publisher.Publish(p.topic, j.msg)
+				})
+				if err != nil {
+					p.fail(fmt.Errorf("publish outbox %d: %w", j.id, err))
+					return
+				}
+				// 队列满时等待回写，限制尚未确认的消息数量。
+				select {
+				case p.acks <- j.id:
+				case <-p.flushed:
+					return
+				}
+			}
+		})
+	}
 }
 
 func (p *WorkerPool) getIndex(contentID string) int {
@@ -59,67 +87,94 @@ func (p *WorkerPool) getIndex(contentID string) int {
 	return int(uint64(h.Sum32()) % uint64(len(p.queues)))
 }
 
-func (p *WorkerPool) run(q <-chan job) {
-	for j := range q {
-		err := context.Cause(p.failed)
-		if err == nil {
-			if e := p.publisher.Publish(p.topic, j.msg); e != nil {
-				err = fmt.Errorf("publish event %s: %w", j.msg.UUID, e)
-				p.fail(err)
+// 只有读取待投递记录的协程可以提交和关闭队列。
+func (p *WorkerPool) submit(ctx context.Context, j job) error {
+	q := p.queues[p.getIndex(j.msg.Metadata.Get("content_id"))]
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-p.failed.Done():
+		return context.Cause(p.failed)
+	case q <- j:
+		p.active[j.id] = struct{}{}
+		return nil
+	}
+}
+
+func (p *WorkerPool) reap() {
+	p.mu.Lock()
+	for _, id := range p.completed {
+		delete(p.active, id)
+	}
+	p.completed = p.completed[:0]
+	p.mu.Unlock()
+}
+
+func (p *WorkerPool) confirm(ctx context.Context) {
+	defer close(p.flushed)
+	tick := time.NewTicker(p.cfg.FlushInterval)
+	defer tick.Stop()
+	ids := make([]uint64, 0, p.cfg.BatchSize)
+	flush := func() bool {
+		if len(ids) == 0 {
+			return true
+		}
+		err := retry(ctx, func() error {
+			// 停机时仍给最后一批写入一次独立的执行时间。
+			writeCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			return p.outbox.MarkPublished(writeCtx, ids)
+		})
+		if err != nil {
+			p.fail(fmt.Errorf("confirm %d outbox rows starting at %d: %w", len(ids), ids[0], err))
+			return false
+		}
+		p.mu.Lock()
+		p.completed = append(p.completed, ids...)
+		p.mu.Unlock()
+		ids = ids[:0]
+		return true
+	}
+	for {
+		select {
+		case id, ok := <-p.acks:
+			if !ok {
+				flush()
+				return
+			}
+			ids = append(ids, id)
+			if len(ids) == p.cfg.BatchSize && !flush() {
+				return
+			}
+		case <-tick.C:
+			if !flush() {
+				return
 			}
 		}
-		// 即使已经失败，也要给每个已接收的任务一次答复。
-		j.done <- err
 	}
 }
 
-// Submit 的 ctx 只控制等待入队的时间。入队后不要再修改 msg。
-// 返回的通道只读一次，收到 nil 才表示 Publish 成功。
-func (p *WorkerPool) Submit(ctx context.Context, msg *message.Message) (<-chan error, error) {
-	if msg == nil || msg.UUID == "" || msg.Metadata.Get("content_id") == "" {
-		return nil, errors.New("missing event_id or content_id")
+func (p *WorkerPool) stop() error {
+	for _, q := range p.queues {
+		close(q)
 	}
-	if p.publisher == nil || p.topic == "" {
-		return nil, errors.New("missing publisher or topic")
-	}
-	p.gate.RLock()
-	defer p.gate.RUnlock()
-	select {
-	case <-p.stopping:
-		return nil, ErrStopped
-	default:
-	}
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	if err := context.Cause(p.failed); err != nil {
-		return nil, err
-	}
-
-	q := p.queues[p.getIndex(msg.Metadata.Get("content_id"))]
-	done := make(chan error, 1)
-	select {
-	case q <- job{msg: msg, done: done}:
-		return done, nil
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	case <-p.stopping:
-		return nil, ErrStopped
-	case <-p.failed.Done():
-		return nil, context.Cause(p.failed)
-	}
-}
-
-// Stop 可以重复调用。先唤醒正在等队列空位的提交者，再等他们退出。
-func (p *WorkerPool) Stop() error {
-	p.once.Do(func() {
-		close(p.stopping)
-		p.gate.Lock()
-		for _, q := range p.queues {
-			close(q)
-		}
-		p.gate.Unlock()
-		p.workers.Wait()
-	})
+	p.workers.Wait()
+	close(p.acks)
+	<-p.flushed
 	return context.Cause(p.failed)
+}
+
+// 发送与回写分开重试。重试耗尽则结束本轮，让下一轮从数据库恢复。
+func retry(ctx context.Context, op func() error) error {
+	var last error
+	_, err := backoff.Retry(ctx, func() (struct{}, error) {
+		last = op()
+		return struct{}{}, last
+	}, backoff.WithMaxTries(4), backoff.WithNotify(func(err error, d time.Duration) {
+		log.Printf("outbox retry in %s: %v", d, err)
+	}))
+	if err != nil {
+		return errors.Join(last, context.Cause(ctx))
+	}
+	return nil
 }

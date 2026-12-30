@@ -1,24 +1,27 @@
 package svc
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
 	"strings"
+	"time"
 
 	"interestserver/relay/internal/config"
+	"interestserver/relay/internal/model"
 
 	"github.com/IBM/sarama"
 	"github.com/ThreeDotsLabs/watermill"
 	"github.com/ThreeDotsLabs/watermill-kafka/v3/pkg/kafka"
 	"github.com/ThreeDotsLabs/watermill/message"
 	"github.com/go-mysql-org/go-mysql/canal"
-	"github.com/zeromicro/go-zero/core/logx"
+	"github.com/go-sql-driver/mysql"
 )
 
 type ServiceContext struct {
 	Config              config.Config
-	Canal               *canal.Canal
+	Outbox              model.CountOutboxModel
 	KafkaCountPublisher message.Publisher
 }
 
@@ -86,19 +89,33 @@ func canalConfig(c config.CanalConfig) (*canal.Config, error) {
 	return cfg, nil
 }
 
-func NewServiceContext(c config.Config) *ServiceContext {
-	canalServer, err := NewCanal(c.Canal)
+func outboxConfig(c config.CanalConfig) (*mysql.Config, error) {
+	cfg, err := canalConfig(c)
 	if err != nil {
-		logx.Must(err)
-		return nil
+		return nil, err
 	}
-	kafkaCountPublisher, err := NewKafkaPublisher(c.KafkaCfg)
+	m := mysql.NewConfig()
+	m.Net, m.Addr, m.User, m.Passwd, m.DBName = "tcp", cfg.Addr, cfg.User, cfg.Password, c.DataBase
+	m.Timeout, m.ReadTimeout, m.WriteTimeout = 5*time.Second, 5*time.Second, 5*time.Second
+	return m, nil
+}
+
+func NewServiceContext(ctx context.Context, c config.Config) (*ServiceContext, error) {
+	cfg, err := outboxConfig(c.Canal)
 	if err != nil {
-		logx.Must(err)
+		return nil, err
 	}
-	return &ServiceContext{
-		Config:              c,
-		Canal:               canalServer,
-		KafkaCountPublisher: kafkaCountPublisher,
+	outbox, err := model.NewCountOutboxModel(ctx, cfg)
+	if err != nil {
+		return nil, err
 	}
+	pub, err := NewKafkaPublisher(c.KafkaCfg)
+	if err != nil {
+		return nil, errors.Join(err, outbox.Close())
+	}
+	return &ServiceContext{Config: c, Outbox: outbox, KafkaCountPublisher: pub}, nil
+}
+
+func (sc *ServiceContext) Close() error {
+	return errors.Join(sc.KafkaCountPublisher.Close(), sc.Outbox.Close())
 }

@@ -16,6 +16,10 @@ func TestKafkaProducerConfig(t *testing.T) {
 		t.Fatalf("unexpected Canal configuration: path=%q serverID=%d err=%v", c.Canal.PasswordFile, c.Canal.ServerID, err)
 	}
 	p := c.KafkaCfg
+	d := c.Dispatch
+	if c.Canal.DataBase != "interest_server" || d.BatchSize != 100 || d.FlushInterval != 100*time.Millisecond || d.ScanInterval != 10*time.Second {
+		t.Fatal("unexpected outbox configuration")
+	}
 	if len(p.Brokers) == 0 || p.Brokers[0] == "" || p.Topic != "content_count_event" || p.ClientID == "" {
 		t.Fatal("missing Kafka producer settings or unexpected count topic")
 	}

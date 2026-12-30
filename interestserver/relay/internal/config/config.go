@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"path/filepath"
 	"time"
 
@@ -30,7 +31,16 @@ type KafkaProducerConfig struct {
 	Timeout         time.Duration
 }
 
+type DispatchConfig struct {
+	Workers       int
+	QueueSize     int
+	BatchSize     int
+	FlushInterval time.Duration
+	ScanInterval  time.Duration
+}
+
 type Config struct {
+	Dispatch DispatchConfig
 	Canal    CanalConfig         `json:"MySQL"`
 	KafkaCfg KafkaProducerConfig `json:"KafkaProducer"`
 }
@@ -44,6 +54,13 @@ func Load(path string) (Config, error) {
 	}
 	if err := conf.Load(path, &c); err != nil {
 		return Config{}, err
+	}
+	d := c.Dispatch
+	if d.Workers <= 0 || d.QueueSize <= 0 || d.BatchSize <= 0 || d.BatchSize > 10000 || d.FlushInterval <= 0 || d.ScanInterval <= 0 {
+		return Config{}, errors.New("invalid Dispatch settings: use positive values and BatchSize <= 10000")
+	}
+	if c.KafkaCfg.RequiredAcks == 0 || c.KafkaCfg.Topic == "" {
+		return Config{}, errors.New("outbox requires a Kafka topic and publish acknowledgements")
 	}
 	if !filepath.IsAbs(c.Canal.PasswordFile) {
 		c.Canal.PasswordFile = filepath.Join(filepath.Dir(path), c.Canal.PasswordFile)

@@ -25,3 +25,10 @@ KafkaProducer:
   RetryBackoff: 100ms
   Timeout: 10s
 
+
+Dispatch:
+  Workers: 8
+  QueueSize: 256
+  BatchSize: 100
+  FlushInterval: 100ms
+  ScanInterval: 10s

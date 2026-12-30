@@ -120,16 +120,18 @@ func (l *GetInteractionStatusLogic) cachedStatus(ctx context.Context, key, field
 	return resp
 }
 
-// Repair invalid fields without overwriting a valid concurrent fill.
-// Expire the whole hash without extending its lifetime on every fill.
+// 单查和批查共用。参数为若干组 field、状态值，最后一个参数是整个 Hash 的 TTL。
+// 回填时保留并发写入的有效值，也不延长已有的过期时间。
 const cacheInteraction = `
-local current = redis.call('HGET', KEYS[1], ARGV[1])
-if not current or not string.match(current, '^[0-3]$') then
-    redis.call('HSET', KEYS[1], ARGV[1], ARGV[2])
+for i = 1, #ARGV - 1, 2 do
+    local current = redis.call('HGET', KEYS[1], ARGV[i])
+    if not current or not string.match(current, '^[0-3]$') then
+        redis.call('HSET', KEYS[1], ARGV[i], ARGV[i+1])
+    end
 end
 local ttl = redis.call('TTL', KEYS[1])
-if ttl < 0 or ttl > tonumber(ARGV[3]) then
-    redis.call('EXPIRE', KEYS[1], ARGV[3])
+if ttl < 0 or ttl > tonumber(ARGV[#ARGV]) then
+    redis.call('EXPIRE', KEYS[1], ARGV[#ARGV])
 end
 return 1
 `

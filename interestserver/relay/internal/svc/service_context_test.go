@@ -1,6 +1,7 @@
 package svc
 
 import (
+	"database/sql"
 	"os"
 	"path/filepath"
 	"testing"
@@ -32,6 +33,19 @@ func TestCanalMySQL(t *testing.T) {
 	}
 	cfg, err := config.Load("../../etc/relay.yaml")
 	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := outboxConfig(cfg.Canal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 用独立测试会话验证回写能力，避免与投递模型的调度锁竞争。
+	db, err := sql.Open("mysql", m.FormatDSN())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.ExecContext(t.Context(), "UPDATE count_outbox SET published_at=NOW(6) WHERE 1=0"); err != nil {
 		t.Fatal(err)
 	}
 	c, err := NewCanal(cfg.Canal)
